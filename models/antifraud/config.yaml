@@ -1,0 +1,25 @@
+name: antifraud
+title: Антифрод по кредитным заявкам
+source: raw.antifraud_applications
+
+# score >= reject  -> отказ (заявка уходит в андеррайтинг, там получает разметку)
+# score >= review  -> ручная проверка
+# иначе            -> одобрение
+cutoffs:
+  CashLoan:   {review: 0.08, reject: 0.30}
+  CreditCard: {review: 0.08, reject: 0.30}
+  Mortgage:   {review: 0.08, reject: 0.30}
+
+target_maturity_days: 60
+
+features:
+  - {name: loan_amount, type: numeric}
+  - {name: client_age, type: numeric}
+  - {name: monthly_income, type: numeric}
+  - {name: applications_24h, type: numeric}
+  - {name: device_age_days, type: numeric}
+  - {name: phone_age_days, type: numeric}
+  - {name: ip_risk_score, type: numeric}
+  - {name: distance_km, type: numeric}
+  - {name: channel, type: categorical}
+  - {name: employment_type, type: categorical}

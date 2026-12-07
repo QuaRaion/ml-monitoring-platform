@@ -1,0 +1,11 @@
+# Memory Bank: локальный рабочий контекст, не коммитится
+memory-bank/
+
+# macOS
+.DS_Store
+
+# Python и локальные настройки
+__pycache__/
+*.pyc
+.pytest_cache/
+.env

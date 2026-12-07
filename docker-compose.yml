@@ -1,0 +1,91 @@
+# Локальный стенд. Пароли по умолчанию годятся только для разработки,
+# порты открыты только на localhost.
+name: ml-monitoring
+
+x-airflow: &airflow
+  build:
+    context: .
+    dockerfile: docker/Dockerfile.airflow
+  image: ml-monitoring-airflow
+  environment:
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__CORE__PARALLELISM: 4
+    AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "false"
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://monitoring:${POSTGRES_PASSWORD:-monitoring}@postgres/airflow
+    AIRFLOW__WEBSERVER__SECRET_KEY: ${AIRFLOW_SECRET_KEY:-local-dev-key}
+    AIRFLOW__WEBSERVER__WORKERS: 2
+    MONITORING_DB_URL: postgresql+psycopg2://monitoring:${POSTGRES_PASSWORD:-monitoring}@postgres/monitoring
+    PYTHONPATH: /opt/project
+  volumes:
+    - ./:/opt/project:ro
+    - ./dags:/opt/airflow/dags:ro
+
+x-app: &app
+  build:
+    context: .
+    dockerfile: docker/Dockerfile.app
+  image: ml-monitoring-app
+  environment:
+    MONITORING_DB_URL: postgresql+psycopg2://monitoring:${POSTGRES_PASSWORD:-monitoring}@postgres/monitoring
+  volumes:
+    - ./:/opt/project:ro
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: monitoring
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-monitoring}
+      POSTGRES_DB: monitoring
+    ports: ["127.0.0.1:${POSTGRES_PORT:-5433}:5432"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docker/init-db.sql:/docker-entrypoint-initdb.d/init-db.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U monitoring -d monitoring"]
+      interval: 5s
+      retries: 20
+
+  airflow-init:
+    <<: *airflow
+    command:
+      - bash
+      - -c
+      - |
+        airflow db migrate &&
+        airflow users create --username admin --password "${AIRFLOW_ADMIN_PASSWORD:-admin}" \
+          --firstname Admin --lastname User --role Admin --email admin@example.com
+    entrypoint: /entrypoint
+    depends_on:
+      postgres: {condition: service_healthy}
+
+  airflow-scheduler:
+    <<: *airflow
+    command: scheduler
+    depends_on:
+      airflow-init: {condition: service_completed_successfully}
+
+  airflow-webserver:
+    <<: *airflow
+    command: webserver
+    ports: ["127.0.0.1:8080:8080"]
+    depends_on:
+      airflow-init: {condition: service_completed_successfully}
+
+  streamlit:
+    <<: *app
+    command: streamlit run app/main.py --server.port 8501 --server.address 0.0.0.0 --browser.gatherUsageStats false
+    ports: ["127.0.0.1:8501:8501"]
+    depends_on:
+      postgres: {condition: service_healthy}
+
+  simulator:
+    <<: *app
+    profiles: ["tools"]
+    command: python -m simulator.generate
+    depends_on:
+      postgres: {condition: service_healthy}
+
+volumes:
+  pgdata:
