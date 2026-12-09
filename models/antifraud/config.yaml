@@ -7,8 +7,8 @@ source: raw.antifraud_applications
 # иначе            -> одобрение
 cutoffs:
   CashLoan:   {review: 0.08, reject: 0.30}
-  CreditCard: {review: 0.08, reject: 0.30}
-  Mortgage:   {review: 0.08, reject: 0.30}
+  CreditCard: {review: 0.10, reject: 0.35}
+  Mortgage:   {review: 0.05, reject: 0.20}
 
 target_maturity_days: 60
 
