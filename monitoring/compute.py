@@ -1,0 +1,124 @@
+"""Расчёт метрик по витрине: по месяцам и выборкам, по продуктам и в целом."""
+import numpy as np
+import pandas as pd
+
+from monitoring import stats
+from monitoring.binning import Binner
+
+ALL = "Все продукты"
+SCORE = "score"
+DECISIONS = ["approve", "review", "reject"]
+
+
+def is_mature(month: pd.Timestamp, report_date: pd.Timestamp, maturity_days: int) -> bool:
+    """Таргет месяца созрел, если после его последнего дня прошло maturity_days."""
+    return month + pd.offsets.MonthEnd(0) + pd.Timedelta(days=maturity_days) <= report_date
+
+
+def slices(data: pd.DataFrame, report_date, maturity_days):
+    """(period_type, period, segment, mature, строки): выборки целиком и месяцы."""
+    for part in ["train", "val", "test"]:
+        rows = data[data.sample_part == part]
+        if len(rows):
+            yield "sample", None, part, True, rows
+    for month, rows in data.groupby(data.event_time.dt.to_period("M")):
+        start = month.to_timestamp()
+        parts = set(rows.sample_part.unique())
+        segment = "prod" if "prod" in parts else "test" if "test" in parts else "train"
+        yield "month", start, segment, is_mature(start, report_date, maturity_days), rows
+
+
+def quality(rows: pd.DataFrame, cutoffs: dict):
+    """Качество по размеченным строкам. Cut-off берётся из конфига по продукту."""
+    labeled = rows[rows.target.notna()]
+    if labeled.empty:
+        return
+    y = labeled.target.to_numpy(int)
+    score = labeled.score.to_numpy(float)
+    n = len(labeled)
+    yield ("fraud_rate", y.mean(), *stats.wilson(y.sum(), n), n)
+    yield ("roc_auc", *stats.roc_auc(y, score), n)
+    yield ("pr_auc", *stats.pr_auc(y, score), n)
+    for level in ["review", "reject"]:
+        threshold = labeled.product_type.map({p: c[level] for p, c in cutoffs.items()}).to_numpy(float)
+        flagged = score >= threshold
+        tp = int((flagged & (y == 1)).sum())
+        for metric, base in [(f"precision_{level}", int(flagged.sum())), (f"recall_{level}", int(y.sum()))]:
+            if base:
+                yield (metric, tp / base, *stats.wilson(tp, base), base)
+
+
+def compute(data: pd.DataFrame, config: dict, report_date) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Возвращает таблицы metrics и bins."""
+    report_date = pd.Timestamp(report_date)
+    data = data.copy()
+    data["event_time"] = pd.to_datetime(data.event_time)
+    kinds = {f["name"]: f["type"] for f in config["features"]}
+    columns = {**kinds, SCORE: "numeric"}
+
+    metrics, bins = [], []
+    products = [ALL] + sorted(data.product_type.unique())
+    train_all = data[data.sample_part == "train"]
+    product_train = np.array([(train_all.product_type == p).sum() for p in products[1:]])
+
+    for product in products:
+        subset = data if product == ALL else data[data.product_type == product]
+        train_mask = (subset.sample_part == "train").to_numpy()
+        if not train_mask.any():
+            raise ValueError(f"нет строк train для продукта {product}")
+
+        binners = {name: Binner(subset[name][train_mask], kind) for name, kind in columns.items()}
+        codes = pd.DataFrame(
+            {name: binner.transform(subset[name]) for name, binner in binners.items()}, index=subset.index
+        )
+        codes["decision"] = subset.decision.map({d: i for i, d in enumerate(DECISIONS)})
+        base = {name: np.bincount(codes[name][train_mask], minlength=len(b.labels)) for name, b in binners.items()}
+        base_decision = np.bincount(codes.decision[train_mask], minlength=len(DECISIONS))
+
+        for period_type, period, segment, mature, rows in slices(subset, report_date, config["target_maturity_days"]):
+            key = {"product": product, "period_type": period_type, "period": period,
+                   "segment": segment, "mature": mature}
+            n = len(rows)
+
+            def add(metric, value, low=np.nan, high=np.nan, size=n, feature=""):
+                metrics.append({**key, "metric": metric, "feature": feature, "value": value,
+                                "ci_low": low, "ci_high": high, "n": size})
+
+            add("model_calls", n)
+            add("unique_clients", rows.client_id.nunique())
+            if mature:
+                for metric, value, low, high, size in quality(rows, config["cutoffs"]):
+                    add(metric, value, low, high, size)
+                add("labeled_share", rows.target.notna().mean())
+
+            decision = np.bincount(codes.decision.loc[rows.index], minlength=len(DECISIONS))
+            low, high = stats.wilson(decision, n)
+            for i, name in enumerate(DECISIONS):
+                add(f"share_{name}", decision[i] / n, low[i], high[i])
+            add("psi_decision", *stats.psi(decision, base_decision))
+            if product == ALL:
+                mix = np.array([(rows.product_type == p).sum() for p in products[1:]])
+                low, high = stats.wilson(mix, n)
+                for i, name in enumerate(products[1:]):
+                    add("product_share", mix[i] / n, low[i], high[i], feature=name)
+                add("psi_product", *stats.psi(mix, product_train))
+
+            for name, binner in binners.items():
+                size = len(binner.labels)
+                bucket = codes[name].loc[rows.index].to_numpy()
+                counts = np.bincount(bucket, minlength=size)
+                add("psi", *stats.psi(counts, base[name]), feature=name)
+                if name != SCORE:
+                    filled = int(rows[name].notna().sum())
+                    add("hit_rate", filled / n, *stats.wilson(filled, n), feature=name)
+
+                labeled = rows.target.notna().to_numpy() & mature
+                n_labeled = np.bincount(bucket[labeled], minlength=size)
+                n_bad = np.bincount(bucket[labeled], weights=rows.target.to_numpy(float)[labeled], minlength=size)
+                low, high = stats.wilson(counts, n)
+                for i, label in enumerate(binner.labels):
+                    bins.append({**key, "feature": name, "bin": label, "bin_order": i, "n": int(counts[i]),
+                                 "n_labeled": int(n_labeled[i]), "n_bad": int(n_bad[i]),
+                                 "share": counts[i] / n, "ci_low": low[i], "ci_high": high[i]})
+
+    return pd.DataFrame(metrics), pd.DataFrame(bins)

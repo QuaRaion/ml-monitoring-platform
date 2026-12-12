@@ -14,6 +14,7 @@ x-airflow: &airflow
     AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "false"
     AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://monitoring:${POSTGRES_PASSWORD:-monitoring}@postgres/airflow
     AIRFLOW__WEBSERVER__SECRET_KEY: ${AIRFLOW_SECRET_KEY:-local-dev-key}
+    AIRFLOW__SCHEDULER__DAG_DIR_LIST_INTERVAL: 30
     AIRFLOW__WEBSERVER__WORKERS: 2
     MONITORING_DB_URL: postgresql+psycopg2://monitoring:${POSTGRES_PASSWORD:-monitoring}@postgres/monitoring
     PYTHONPATH: /opt/project

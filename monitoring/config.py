@@ -1,10 +1,55 @@
+"""Чтение и проверка конфигов моделей."""
+import re
 from pathlib import Path
 
 import yaml
 
 MODELS_DIR = Path(__file__).resolve().parents[1] / "models"
+REQUIRED = ["name", "title", "source", "schedule", "cutoffs", "target_maturity_days", "thresholds", "features"]
+THRESHOLDS = ["psi", "hit_rate_drop", "auc_drop"]
+
+
+class ConfigError(ValueError):
+    pass
+
+
+def list_models() -> list[str]:
+    return sorted(p.parent.name for p in MODELS_DIR.glob("*/config.yaml"))
 
 
 def load_config(model_name: str) -> dict:
-    with open(MODELS_DIR / model_name / "config.yaml", encoding="utf-8") as f:
-        return yaml.safe_load(f)
+    path = MODELS_DIR / model_name / "config.yaml"
+    if not path.exists():
+        raise ConfigError(f"нет файла {path}")
+    with open(path, encoding="utf-8") as f:
+        config = yaml.safe_load(f)
+    check_config(config, model_name)
+    return config
+
+
+def check_config(config: dict, model_name: str) -> None:
+    errors = [f"не задан параметр '{key}'" for key in REQUIRED if key not in (config or {})]
+    if errors:
+        raise ConfigError(f"{model_name}: " + "; ".join(errors))
+
+    if config["name"] != model_name or not re.fullmatch(r"[a-z][a-z0-9_]*", model_name):
+        errors.append("name должен совпадать с именем папки (латиница, цифры, _)")
+    if not re.fullmatch(r"\w+(\.\w+)?", str(config["source"])):
+        errors.append("source должен быть именем таблицы вида schema.table")
+    for product, cut in config["cutoffs"].items():
+        if not (0 <= cut.get("review", -1) <= cut.get("reject", -1) <= 1):
+            errors.append(f"cutoffs.{product}: нужно 0 <= review <= reject <= 1")
+    for name in THRESHOLDS:
+        value = config["thresholds"].get(name, {})
+        if not value or value.get("warning", 1) > value.get("critical", 0):
+            errors.append(f"thresholds.{name}: нужны warning <= critical")
+    if not isinstance(config["target_maturity_days"], int) or config["target_maturity_days"] < 0:
+        errors.append("target_maturity_days: целое число дней >= 0")
+    names = [f.get("name") for f in config["features"]]
+    if len(names) != len(set(names)):
+        errors.append("features: есть повторы")
+    for feature in config["features"]:
+        if feature.get("type") not in ("numeric", "categorical"):
+            errors.append(f"features.{feature.get('name')}: type = numeric или categorical")
+    if errors:
+        raise ConfigError(f"{model_name}: " + "; ".join(errors))
