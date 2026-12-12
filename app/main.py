@@ -1,27 +1,122 @@
-"""Временная страница для первой контрольной точки: сводка по сырым данным."""
+"""Интерфейс мониторинга: обзор моделей и страница модели."""
 import pandas as pd
-import plotly.express as px
 import streamlit as st
+from sqlalchemy import text
 
+from monitoring import charts, status
+from monitoring.compute import ALL
+from monitoring.config import ConfigError, STANDARD_CHARTS, list_models, load_config
 from monitoring.db import get_engine
 
+OVERVIEW = "Обзор"
+LABELS = {"ok": "в норме", "warning": "внимание", "critical": "критично"}
+CHECKS = {"psi": "PSI", "hit_rate_drop": "падение Hit Rate", "auc_drop": "падение ROC AUC"}
+
 st.set_page_config(page_title="Мониторинг моделей", layout="wide")
-st.title("Мониторинг моделей")
-st.caption("Пока только сводка по сырым данным. Метрики появятся на следующих этапах.")
 
-QUERY = """
-SELECT date_trunc('month', event_time) AS month, product_type,
-       count(*) AS calls, avg(is_fraud) AS fraud_rate
-FROM raw.antifraud_applications
-GROUP BY 1, 2 ORDER BY 1, 2
-"""
 
-try:
-    data = pd.read_sql(QUERY, get_engine())
-except Exception as error:
-    st.warning("Данных нет. Запустите: docker compose run --rm simulator")
-    st.caption(str(error).splitlines()[0])
-    st.stop()
+@st.cache_data(ttl=60)
+def load_results(model):
+    """Результаты расчёта модели или None, если расчёта ещё не было."""
+    try:
+        with get_engine().connect() as conn:
+            tables = {name: pd.read_sql(text(f"SELECT * FROM results.{name} WHERE model = :m"), conn,
+                                        params={"m": model}) for name in ["metrics", "bins", "status", "runs"]}
+    except Exception:
+        return None
+    if tables["runs"].empty:
+        return None
+    for name in ["metrics", "bins"]:
+        tables[name]["period"] = pd.to_datetime(tables[name].period)
+    return tables
 
-st.plotly_chart(px.line(data, x="month", y="calls", color="product_type", title="Заявки по месяцам"))
-st.plotly_chart(px.line(data, x="month", y="fraud_rate", color="product_type", title="Доля фрода по месяцам"))
+
+def choose(label, options, param, container=st):
+    """Переключатель, значение которого хранится в адресе страницы (можно слать ссылкой)."""
+    current = st.query_params.get(param)
+    index = options.index(current) if current in options else 0
+    value = container.radio(label, options, index=index, horizontal=container is st)
+    st.query_params[param] = value
+    return value
+
+
+def badge(statuses):
+    level = status.worst(statuses)
+    return f"{charts.STATUS_ICON[level]} {LABELS[level]}"
+
+
+def overview(models):
+    st.title("Обзор моделей")
+    rows = []
+    for name in models:
+        try:
+            title = load_config(name)["title"]
+        except ConfigError as error:
+            rows.append({"Модель": name, "Статус": "⚠️ ошибка конфига", "Комментарий": str(error)})
+            continue
+        results = load_results(name)
+        if results is None:
+            rows.append({"Модель": title, "Статус": "⚪ нет расчёта"})
+            continue
+        s = results["status"]
+        rows.append({
+            "Модель": title, "Статус": badge(s.status),
+            "Критичных": int((s.status == "critical").sum()),
+            "Предупреждений": int((s.status == "warning").sum()),
+            "Отчёт на": f"{results['runs'].report_date.max():%d.%m.%Y}",
+            **{p: badge(g.status) for p, g in sorted(s.groupby("product"), key=lambda item: (item[0] != ALL, item[0]))},
+        })
+    st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+    st.caption("Откройте модель в меню слева.")
+
+
+def model_page(name):
+    try:
+        config = load_config(name)
+    except ConfigError as error:
+        st.error(f"Ошибка конфига: {error}")
+        return
+    st.title(config["title"])
+    results = load_results(name)
+    if results is None:
+        st.info("Расчёта ещё не было. Запустите DAG этой модели в Airflow.")
+        return
+    metrics = results["metrics"]
+    products = [ALL] + sorted(set(metrics["product"]) - {ALL})
+    product = choose("Продукт", products, "product")
+    selected = {key: results[key][results[key]["product"] == product] for key in ["metrics", "bins", "status"]}
+
+    months = sorted(selected["metrics"].period.dropna().unique(), reverse=True)
+    month = st.sidebar.selectbox("Месяц для таблиц и распределений", months,
+                                 format_func=lambda m: f"{pd.Timestamp(m):%m.%Y}")
+    s = selected["status"]
+    st.caption(f"Отчёт на {results['runs'].report_date.max():%d.%m.%Y} · "
+               f"таргет созревает {config['target_maturity_days']} дней · "
+               f"cut-off (проверка / отказ): "
+               + ", ".join(f"{p} {c['review']} / {c['reject']}" for p, c in config["cutoffs"].items()
+                           if product in (ALL, p)))
+    st.subheader(badge(s.status))
+    bad = s[s.status != "ok"].sort_values("value", ascending=False)
+    if len(bad):
+        with st.expander(f"Отклонения: {len(bad)}"):
+            st.dataframe(pd.DataFrame({
+                "Статус": bad.status.map(charts.STATUS_ICON), "Проверка": bad.check.map(CHECKS),
+                "Признак": bad.feature, "Значение": bad.value.round(3),
+                "Месяц": pd.to_datetime(bad.period).dt.strftime("%m.%Y"),
+            }), use_container_width=True, hide_index=True)
+
+    enabled = config.get("charts", STANDARD_CHARTS)
+    sections = [title for title, names in charts.SECTIONS.items() if set(names) & set(enabled)]
+    section = choose("Раздел", sections, "section")
+    context = charts.Context(config, selected["metrics"], selected["bins"], s, pd.Timestamp(month))
+    for chart in enabled:
+        if chart in charts.SECTIONS[section]:
+            charts.REGISTRY[chart](context)
+
+
+models = list_models()
+page = choose("Модель", [OVERVIEW] + models, "model", st.sidebar)
+if page == OVERVIEW:
+    overview(models)
+else:
+    model_page(page)

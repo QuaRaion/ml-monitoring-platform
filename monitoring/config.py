@@ -7,6 +7,13 @@ import yaml
 MODELS_DIR = Path(__file__).resolve().parents[1] / "models"
 REQUIRED = ["name", "title", "source", "schedule", "cutoffs", "target_maturity_days", "thresholds", "features"]
 THRESHOLDS = ["psi", "hit_rate_drop", "auc_drop"]
+# Пул стандартных графиков; сами функции — в monitoring/charts.py
+STANDARD_CHARTS = [
+    "precision_recall", "auc", "fraud_rate",
+    "model_calls", "decision_shares", "flow_psi",
+    "psi_timeline", "feature_table", "feature_stability", "distribution",
+    "score_stability",
+]
 
 
 class ConfigError(ValueError):
@@ -51,5 +58,8 @@ def check_config(config: dict, model_name: str) -> None:
     for feature in config["features"]:
         if feature.get("type") not in ("numeric", "categorical"):
             errors.append(f"features.{feature.get('name')}: type = numeric или categorical")
+    for chart in config.get("charts", []):
+        if chart not in STANDARD_CHARTS:
+            errors.append(f"charts: неизвестный график '{chart}' (есть: {', '.join(STANDARD_CHARTS)})")
     if errors:
         raise ConfigError(f"{model_name}: " + "; ".join(errors))
