@@ -18,18 +18,22 @@ thresholds:
   psi:           {warning: 0.10, critical: 0.25}   # признаки и скор против train
   hit_rate_drop: {warning: 0.05, critical: 0.15}   # падение заполненности против train
   auc_drop:      {warning: 0.03, critical: 0.07}   # падение ROC AUC против test
+  adversarial_auc: {warning: 0.55, critical: 0.65}  # детектор «train или этот месяц»
 
 # Какие графики показывать и в каком порядке. Без этого блока — все стандартные.
 charts:
+  - adversarial
   - precision_recall
   - auc
   - fraud_rate
+  - expected_vs_actual
   - model_calls
   - decision_shares
   - flow_psi
   - psi_timeline
   - feature_table
   - feature_stability
+  - feature_risk
   - distribution
   - score_stability
 

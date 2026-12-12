@@ -27,6 +27,8 @@ def evaluate(metrics: pd.DataFrame, config: dict) -> pd.DataFrame:
         for r in current[current.metric == "hit_rate"].itertuples():
             add("hit_rate_drop", r.feature, samples[("train", "hit_rate", r.feature)] - r.value,
                 thresholds["hit_rate_drop"], r.period)
+        for r in current[current.metric == "adversarial_auc"].dropna(subset=["value"]).itertuples():
+            add("adversarial_auc", "", r.value, thresholds["adversarial_auc"], r.period)
         auc = months[(months.metric == "roc_auc") & months.value.notna()].sort_values("period")
         if len(auc) and ("test", "roc_auc", "") in samples.index:
             last = auc.iloc[-1]

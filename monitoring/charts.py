@@ -104,6 +104,38 @@ def fraud_rate(ctx):
     show(fig, ctx, "Доля фрода", percent=True, maturity=True)
 
 
+def adversarial(ctx):
+    left, right = st.columns([2, 1])
+    with left:
+        fig = go.Figure()
+        add_line(fig, ctx.series("adversarial_auc"), "ROC AUC детектора", COLORS[4])
+        fig.add_hline(y=0.5, line_color="gray", line_width=1)
+        thresholds(fig, ctx.config["thresholds"]["adversarial_auc"])
+        show(fig, ctx, "Отличимость месяца от train (0.5 — неразличимы)")
+    with right:
+        m = ctx.metrics
+        rows = m[(m.period == ctx.month) & (m.metric == "adversarial_importance")].sort_values("value")
+        if rows.empty:
+            st.caption("Для месяцев обучающей выборки детектор не считается.")
+            return
+        fig = go.Figure(go.Bar(x=rows.value.clip(lower=0), y=rows.feature, orientation="h", marker_color=COLORS[4],
+                               hovertemplate="%{y}: %{x:.3f}<extra></extra>"))
+        show(fig, ctx, f"Что изменилось, {ctx.month:%m.%Y}", shading=False)
+
+
+def expected_vs_actual(ctx):
+    options = {
+        "Доля фрода": "fraud_rate",
+        "Recall (проверка + отказ)": "recall_review", "Precision (проверка + отказ)": "precision_review",
+        "Recall (только отказ)": "recall_reject", "Precision (только отказ)": "precision_reject",
+    }
+    metric = options[st.selectbox("Ожидаемое против факта", list(options))]
+    fig = go.Figure()
+    add_line(fig, ctx.series(f"expected_{metric}"), "Ожидаемое (по test) и его 95% интервал", "#7f7f7f")
+    add_line(fig, ctx.series(metric), "Факт", COLORS[3], band=False)
+    show(fig, ctx, "Факт вне серой полосы — модель ведёт себя не так, как на test", percent=True, maturity=True)
+
+
 def model_calls(ctx):
     calls, clients = ctx.series("model_calls"), ctx.series("unique_clients")
     fig = go.Figure()
@@ -209,6 +241,33 @@ def feature_stability(ctx):
         show(fig, ctx, f"{feature}: Hit Rate", percent=True)
 
 
+def _bucket_lines(ctx, feature, column, low, high, title, percent=False, key=""):
+    """Линия с ДИ на каждый выбранный бакет."""
+    rows = ctx.bins[(ctx.bins.period_type == "month") & (ctx.bins.feature == feature) & ctx.bins[column].notna()]
+    labels = rows[["bin_order", "bin"]].drop_duplicates().sort_values("bin_order").bin.tolist()
+    if not labels:
+        st.caption("Нет размеченных созревших данных.")
+        return
+    default = list(dict.fromkeys([labels[0], labels[len(labels) // 2], labels[-1]]))
+    chosen = st.multiselect("Бакеты", labels, default=default, key=f"{key}-{feature}")
+    fig = go.Figure()
+    for i, label in enumerate(chosen):
+        part = rows[rows.bin == label].sort_values("period")
+        part = part.assign(value=part[column], ci_low=part[low], ci_high=part[high], n=part.n_labeled)
+        add_line(fig, part, label, COLORS[i % len(COLORS)])
+    show(fig, ctx, title, percent=percent, maturity=True)
+
+
+def feature_risk(ctx):
+    feature = _feature_select(ctx, "risk_feature")
+    fig = go.Figure()
+    add_line(fig, ctx.series("iv", feature), "IV", COLORS[5])
+    show(fig, ctx, f"{feature}: Information Value", maturity=True)
+    _bucket_lines(ctx, feature, "bad_rate", "bad_low", "bad_high", f"{feature}: BadRate по бакетам",
+                  percent=True, key="bad")
+    _bucket_lines(ctx, feature, "woe", "woe_low", "woe_high", f"{feature}: WoE по бакетам", key="woe")
+
+
 def _compare(ctx, feature, title):
     rows = ctx.bins[ctx.bins.feature == feature]
     fig = go.Figure()
@@ -237,12 +296,13 @@ def score_stability(ctx):
     show(fig, ctx, "PSI скора против train")
     _bin_shares(ctx, "score", "Доли скор-бакетов по месяцам (границы — децили train)")
     _compare(ctx, "score", "Скор: train и выбранный месяц")
+    _bucket_lines(ctx, "score", "bad_rate", "bad_low", "bad_high", "BadRate по скор-бакетам", percent=True, key="bad")
 
 
 SECTIONS = {
-    "Качество": ["precision_recall", "auc", "fraud_rate"],
+    "Качество": ["adversarial", "precision_recall", "auc", "fraud_rate", "expected_vs_actual"],
     "Поток": ["model_calls", "decision_shares", "flow_psi"],
-    "Признаки": ["psi_timeline", "feature_table", "feature_stability", "distribution"],
+    "Признаки": ["psi_timeline", "feature_table", "feature_stability", "feature_risk", "distribution"],
     "Скор": ["score_stability"],
 }
 REGISTRY = {name: globals()[name] for names in SECTIONS.values() for name in names}

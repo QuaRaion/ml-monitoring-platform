@@ -10,7 +10,8 @@ from monitoring.db import get_engine
 
 OVERVIEW = "Обзор"
 LABELS = {"ok": "в норме", "warning": "внимание", "critical": "критично"}
-CHECKS = {"psi": "PSI", "hit_rate_drop": "падение Hit Rate", "auc_drop": "падение ROC AUC"}
+CHECKS = {"psi": "PSI", "hit_rate_drop": "падение Hit Rate", "auc_drop": "падение ROC AUC",
+          "adversarial_auc": "детектор выборок"}
 
 st.set_page_config(page_title="Мониторинг моделей", layout="wide")
 

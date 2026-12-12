@@ -2,7 +2,7 @@
 import numpy as np
 import pandas as pd
 
-from monitoring import stats
+from monitoring import advanced, stats
 from monitoring.binning import Binner
 
 ALL = "Все продукты"
@@ -57,6 +57,7 @@ def compute(data: pd.DataFrame, config: dict, report_date) -> tuple[pd.DataFrame
     columns = {**kinds, SCORE: "numeric"}
 
     metrics, bins = [], []
+    data = data.join(advanced.strata(data, config["cutoffs"]))
     products = [ALL] + sorted(data.product_type.unique())
     train_all = data[data.sample_part == "train"]
     product_train = np.array([(train_all.product_type == p).sum() for p in products[1:]])
@@ -85,6 +86,15 @@ def compute(data: pd.DataFrame, config: dict, report_date) -> tuple[pd.DataFrame
                                 "ci_low": low, "ci_high": high, "n": size})
 
             add("model_calls", n)
+            if period_type == "month" and segment == "prod":
+                # метки не нужны, поэтому считается и для незрелых месяцев
+                for metric, value, low, high in advanced.expected(rows, subset[subset.sample_part == "test"]):
+                    add(metric, value, low, high)
+            if period_type == "month" and segment in ("test", "prod"):
+                auc, importance = advanced.adversarial(subset[train_mask], rows, config["features"])
+                add("adversarial_auc", *auc)
+                for name, value in importance.items():
+                    add("adversarial_importance", value, feature=name)
             add("unique_clients", rows.client_id.nunique())
             if mature:
                 for metric, value, low, high, size in quality(rows, config["cutoffs"]):
@@ -116,9 +126,16 @@ def compute(data: pd.DataFrame, config: dict, report_date) -> tuple[pd.DataFrame
                 n_labeled = np.bincount(bucket[labeled], minlength=size)
                 n_bad = np.bincount(bucket[labeled], weights=rows.target.to_numpy(float)[labeled], minlength=size)
                 low, high = stats.wilson(counts, n)
+                woe, woe_low, woe_high, iv = advanced.woe_iv(n_labeled, n_bad)
+                if name != SCORE and mature:
+                    add("iv", *iv, size=int(n_labeled.sum()), feature=name)
+                bad_low, bad_high = stats.wilson(n_bad, n_labeled)
                 for i, label in enumerate(binner.labels):
                     bins.append({**key, "feature": name, "bin": label, "bin_order": i, "n": int(counts[i]),
                                  "n_labeled": int(n_labeled[i]), "n_bad": int(n_bad[i]),
-                                 "share": counts[i] / n, "ci_low": low[i], "ci_high": high[i]})
+                                 "share": counts[i] / n, "ci_low": low[i], "ci_high": high[i],
+                                 "bad_rate": n_bad[i] / n_labeled[i] if n_labeled[i] else np.nan,
+                                 "bad_low": bad_low[i], "bad_high": bad_high[i],
+                                 "woe": woe[i], "woe_low": woe_low[i], "woe_high": woe_high[i]})
 
     return pd.DataFrame(metrics), pd.DataFrame(bins)
