@@ -1,4 +1,5 @@
 """Чтение и проверка конфигов моделей."""
+import ast
 import re
 from pathlib import Path
 
@@ -34,6 +35,18 @@ def load_config(model_name: str) -> dict:
     return config
 
 
+def custom_functions(model_name: str) -> set[str]:
+    """Имена функций в charts.py модели. Файл разбирается, но не выполняется."""
+    path = MODELS_DIR / model_name / "charts.py"
+    if not path.exists():
+        return set()
+    try:
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+    except SyntaxError as error:
+        raise ConfigError(f"{model_name}: синтаксическая ошибка в charts.py, строка {error.lineno}")
+    return {node.name for node in tree.body if isinstance(node, ast.FunctionDef)}
+
+
 def check_config(config: dict, model_name: str) -> None:
     errors = [f"не задан параметр '{key}'" for key in REQUIRED if key not in (config or {})]
     if errors:
@@ -58,8 +71,12 @@ def check_config(config: dict, model_name: str) -> None:
     for feature in config["features"]:
         if feature.get("type") not in ("numeric", "categorical"):
             errors.append(f"features.{feature.get('name')}: type = numeric или categorical")
+    custom = custom_functions(model_name)
     for chart in config.get("charts", []):
-        if chart not in STANDARD_CHARTS:
+        if isinstance(chart, dict) and list(chart) == ["custom"]:
+            if chart["custom"] not in custom:
+                errors.append(f"charts: в models/{model_name}/charts.py нет функции '{chart['custom']}'")
+        elif chart not in STANDARD_CHARTS:
             errors.append(f"charts: неизвестный график '{chart}' (есть: {', '.join(STANDARD_CHARTS)})")
     if errors:
         raise ConfigError(f"{model_name}: " + "; ".join(errors))

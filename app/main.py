@@ -32,6 +32,14 @@ def load_results(model):
     return tables
 
 
+@st.cache_data(ttl=60)
+def load_mart(model):
+    with get_engine().connect() as conn:
+        data = pd.read_sql(text(f"SELECT * FROM marts.{model}"), conn)
+    data["event_time"] = pd.to_datetime(data.event_time)
+    return data
+
+
 def choose(label, options, param, container=st):
     """Переключатель, значение которого хранится в адресе страницы (можно слать ссылкой)."""
     current = st.query_params.get(param)
@@ -67,7 +75,10 @@ def overview(models):
             "Отчёт на": f"{results['runs'].report_date.max():%d.%m.%Y}",
             **{p: badge(g.status) for p, g in sorted(s.groupby("product"), key=lambda item: (item[0] != ALL, item[0]))},
         })
-    st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+    table = pd.DataFrame(rows)
+    text_columns = table.select_dtypes("object").columns
+    table[text_columns] = table[text_columns].fillna("—")
+    st.dataframe(table, use_container_width=True, hide_index=True)
     st.caption("Откройте модель в меню слева.")
 
 
@@ -107,9 +118,20 @@ def model_page(name):
             }), use_container_width=True, hide_index=True)
 
     enabled = config.get("charts", STANDARD_CHARTS)
-    sections = [title for title, names in charts.SECTIONS.items() if set(names) & set(enabled)]
+    sections = [title for title, names in charts.SECTIONS.items() if any(n in enabled for n in names)]
+    custom = [item["custom"] for item in enabled if isinstance(item, dict)]
+    if custom:
+        sections.append("Кастомные")
     section = choose("Раздел", sections, "section")
     context = charts.Context(config, selected["metrics"], selected["bins"], s, pd.Timestamp(month))
+    if section == "Кастомные":
+        data = load_mart(name)
+        if product != ALL:
+            data = data[data.product_type == product]
+        current = data[data.event_time.dt.to_period("M") == context.month.to_period("M")]
+        for function in custom:
+            charts.custom(context, function, current, data[data.sample_part == "train"])
+        return
     for chart in enabled:
         if chart in charts.SECTIONS[section]:
             charts.REGISTRY[chart](context)

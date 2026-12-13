@@ -61,3 +61,10 @@ def test_config_errors_are_reported():
     config["cutoffs"]["CashLoan"] = {"review": 0.5, "reject": 0.1}
     with pytest.raises(ConfigError, match="CashLoan"):
         check_config(config, "antifraud")
+
+
+def test_unknown_custom_chart_is_rejected():
+    config = load_config("antifraud")
+    config["charts"] = [{"custom": "no_such_function"}]
+    with pytest.raises(ConfigError, match="no_such_function"):
+        check_config(config, "antifraud")

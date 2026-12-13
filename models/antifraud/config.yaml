@@ -36,6 +36,7 @@ charts:
   - feature_risk
   - distribution
   - score_stability
+  - custom: fraud_by_age          # функция из charts.py этой папки
 
 features:
   - {name: loan_amount, type: numeric}

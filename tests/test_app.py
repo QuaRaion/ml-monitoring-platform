@@ -25,3 +25,12 @@ def test_overview():
     app = AppTest.from_file(APP, default_timeout=60).run()
     assert not app.exception and len(app.dataframe) == 1
     assert not any("None" in m.value for m in app.markdown)
+
+
+@pytest.mark.parametrize("model", ["antifraud", "card_transactions"])
+def test_custom_charts(model):
+    app = AppTest.from_file(APP, default_timeout=60)
+    app.query_params.update({"model": model, "section": "Кастомные"})
+    app.run()
+    assert not app.exception and not app.error
+    assert app.get("plotly_chart")

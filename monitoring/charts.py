@@ -1,4 +1,5 @@
 """Пул стандартных графиков (Plotly). Каждый получает Context и рисует себя в Streamlit."""
+import importlib.util
 from dataclasses import dataclass
 
 import pandas as pd
@@ -7,6 +8,7 @@ import streamlit as st
 from plotly.colors import qualitative, sample_colorscale
 
 from monitoring.binning import MISSING
+from monitoring.config import MODELS_DIR
 
 COLORS = qualitative.D3
 STATUS_ICON = {"ok": "🟢", "warning": "🟡", "critical": "🔴"}
@@ -297,6 +299,19 @@ def score_stability(ctx):
     _bin_shares(ctx, "score", "Доли скор-бакетов по месяцам (границы — децили train)")
     _compare(ctx, "score", "Скор: train и выбранный месяц")
     _bucket_lines(ctx, "score", "bad_rate", "bad_low", "bad_high", "BadRate по скор-бакетам", percent=True, key="bad")
+
+
+def custom(ctx, name, current, reference):
+    """График из models/<модель>/charts.py. Его ошибка не роняет страницу."""
+    try:
+        path = MODELS_DIR / ctx.config["name"] / "charts.py"
+        spec = importlib.util.spec_from_file_location(f"custom_{ctx.config['name']}", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        figure = getattr(module, name)(current.copy(), reference.copy(), ctx.metrics.copy())
+        st.plotly_chart(figure, use_container_width=True, key=f"custom-{name}")
+    except Exception as error:
+        st.error(f"Кастомный график '{name}' не построился: {type(error).__name__}: {error}")
 
 
 SECTIONS = {

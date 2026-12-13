@@ -1,0 +1,36 @@
+name: card_transactions
+title: Антифрод по операциям с картами
+source: raw.card_transactions
+schedule: "30 6 * * *"
+
+cutoffs:
+  CreditCard: {review: 0.06, reject: 0.25}
+  DebitCard:  {review: 0.05, reject: 0.20}
+
+target_maturity_days: 30
+
+thresholds:
+  psi:             {warning: 0.10, critical: 0.25}
+  hit_rate_drop:   {warning: 0.05, critical: 0.15}
+  auc_drop:        {warning: 0.03, critical: 0.07}
+  adversarial_auc: {warning: 0.55, critical: 0.65}
+
+# свой набор и порядок графиков
+charts:
+  - adversarial
+  - precision_recall
+  - expected_vs_actual
+  - model_calls
+  - decision_shares
+  - psi_timeline
+  - feature_table
+  - feature_risk
+  - score_stability
+  - custom: amount_by_hour
+
+features:
+  - {name: amount, type: numeric}
+  - {name: hour, type: numeric}
+  - {name: tx_count_1h, type: numeric}
+  - {name: merchant_category, type: categorical}
+  - {name: is_foreign, type: categorical}
