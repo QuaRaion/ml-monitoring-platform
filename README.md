@@ -53,7 +53,7 @@ DAG'и запускаются сами в течение пары минут п�
 метку (пусто, если её ещё нет) и значения признаков.
 
 1. Создать `models/<имя>/config.yaml` и `etl.sql`
-   (образец: [models/card_transactions](models/card_transactions)).
+   (образец: [models/model2](models/model2)).
    `etl.sql` приводит колонки к именам `id, event_time, client_id,
    product_type, sample_part, score, decision, target` и названиям признаков.
 2. Проверить: `docker compose run --rm streamlit python -m monitoring validate <имя>`
@@ -117,15 +117,15 @@ def my_chart(current, reference, metrics):
 
 | Модель | С месяца | Изменение | Где видно |
 |---|---|---|---|
-| antifraud | 05.2026 | растут суммы CashLoan | PSI `loan_amount` |
-| antifraud | 07.2026 | новая схема фрода через партнёров | Recall, «ожидаемое против факта» |
-| antifraud | 09.2026 | на mobile пропадает возраст устройства | Hit Rate |
-| card_transactions | 08.2026 | растёт доля и суммы онлайн-покупок | детектор выборок, PSI |
+| model1 | 05.2026 | растут суммы CashLoan | PSI `loan_amount` |
+| model1 | 07.2026 | новая схема фрода через партнёров | Recall, «ожидаемое против факта» |
+| model1 | 09.2026 | на mobile пропадает возраст устройства | Hit Rate |
+| model2 | 08.2026 | растёт доля и суммы онлайн-покупок | детектор выборок, PSI |
 
 1. Показать «нормальное» состояние на апрель:
-   `docker compose run --rm streamlit python -m monitoring run antifraud 2026-04-30`
+   `docker compose run --rm streamlit python -m monitoring run model1 2026-04-30`
 2. Обновить страницу через минуту: статусы зелёные.
-3. Запустить DAG `monitoring_antifraud` в Airflow (расчёт на сегодня).
+3. Запустить DAG `monitoring_model1` в Airflow (расчёт на сегодня).
 4. Показать красные статусы и разобрать по таблице выше, что произошло.
 5. Отметить: при новой схеме фрода PSI скора почти не меняется, хотя Recall
    падает. Одних распределений для мониторинга мало.

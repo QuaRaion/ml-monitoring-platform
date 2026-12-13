@@ -47,7 +47,7 @@ def generate_data(seed: int = SEED) -> pd.DataFrame:
 
 
 def main():
-    cutoffs = load_config("card_transactions")["cutoffs"]
+    cutoffs = load_config("model2")["cutoffs"]
     data = generate_data()
     features = data[["amount", "hour", "tx_count_1h"]].assign(
         merchant_category=data.merchant_category.map(CATEGORIES.index), is_foreign=(data.is_foreign == "yes").astype(int))

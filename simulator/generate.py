@@ -140,7 +140,7 @@ def train_and_score(data: pd.DataFrame, config: dict) -> pd.DataFrame:
 
 
 def main():
-    config = load_config("antifraud")
+    config = load_config("model1")
     data = train_and_score(generate_data(), config)
 
     engine = get_engine()

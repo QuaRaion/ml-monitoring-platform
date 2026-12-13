@@ -57,14 +57,14 @@ def test_maturity_counts_from_month_end():
 
 
 def test_config_errors_are_reported():
-    config = load_config("antifraud")
+    config = load_config("model1")
     config["cutoffs"]["CashLoan"] = {"review": 0.5, "reject": 0.1}
     with pytest.raises(ConfigError, match="CashLoan"):
-        check_config(config, "antifraud")
+        check_config(config, "model1")
 
 
 def test_unknown_custom_chart_is_rejected():
-    config = load_config("antifraud")
+    config = load_config("model1")
     config["charts"] = [{"custom": "no_such_function"}]
     with pytest.raises(ConfigError, match="no_such_function"):
-        check_config(config, "antifraud")
+        check_config(config, "model1")

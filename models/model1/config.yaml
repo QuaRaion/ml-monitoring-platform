@@ -1,5 +1,6 @@
-name: antifraud
-title: Антифрод по кредитным заявкам
+name: model1
+# антифрод по кредитным заявкам
+title: model1
 source: raw.antifraud_applications
 schedule: "0 6 * * *"
 
