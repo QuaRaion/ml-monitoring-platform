@@ -1,4 +1,4 @@
-"""Статусы: последний месяц по дрифту, последний созревший месяц по качеству."""
+"""Статусы: последние 30 дней по дрифту, последний созревший месяц по качеству."""
 import pandas as pd
 
 ORDER = ["ok", "warning", "critical"]
@@ -15,7 +15,7 @@ def evaluate(metrics: pd.DataFrame, config: dict) -> pd.DataFrame:
     rows = []
     for product, data in metrics.groupby("product"):
         months = data[data.period_type == "month"]
-        current = months[months.period == months.period.max()]
+        current = data[data.period_type == "window"]
         samples = data[data.period_type == "sample"].set_index(["segment", "metric", "feature"]).value
 
         def add(check, feature, value, limits, period):

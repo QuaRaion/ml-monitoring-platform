@@ -98,14 +98,22 @@ def model_page(name):
     product = choose("Продукт", products, "product")
     selected = {key: results[key][results[key]["product"] == product] for key in ["metrics", "bins", "status"]}
 
-    months = sorted(selected["metrics"].period.dropna().unique(), reverse=True)
-    month = st.sidebar.selectbox("Месяц для таблиц и распределений", months,
-                                 format_func=lambda m: f"{pd.Timestamp(m):%m.%Y}")
+    m = selected["metrics"]
+    months = sorted(m[m.period_type == "month"].period.unique(), reverse=True)
+    periods = [("window", pd.Timestamp(p)) for p in m[m.period_type == "window"].period.unique()]
+    periods += [("month", pd.Timestamp(p)) for p in months]
+
+    def label(item):
+        return "последние 30 дней" if item[0] == "window" else f"{item[1]:%m.%Y}"
+
+    period = st.sidebar.selectbox("Показать данные за", periods, format_func=label,
+                                  help="Влияет на таблицу признаков, сравнение распределений, детектор "
+                                       "«что изменилось» и кастомные графики. Графики по времени показывают всё.")
     s = selected["status"]
     st.caption(f"Отчёт на {results['runs'].report_date.max():%d.%m.%Y} · "
                f"таргет созревает {config['target_maturity_days']} дней · "
-               f"cut-off (проверка / отказ): "
-               + ", ".join(f"{p} {c['review']} / {c['reject']}" for p, c in config["cutoffs"].items()
+               f"cut-off: "
+               + ", ".join(f"{p} {c}" for p, c in config["cutoffs"].items()
                            if product in (ALL, p)))
     st.subheader(badge(s.status))
     bad = s[s.status != "ok"].sort_values("value", ascending=False)
@@ -114,7 +122,8 @@ def model_page(name):
             st.dataframe(pd.DataFrame({
                 "Статус": bad.status.map(charts.STATUS_ICON), "Проверка": bad.check.map(CHECKS),
                 "Признак": bad.feature, "Значение": bad.value.round(3),
-                "Месяц": pd.to_datetime(bad.period).dt.strftime("%m.%Y"),
+                "Период": [f"{pd.Timestamp(p):%m.%Y}" if c == "auc_drop" else "последние 30 дней"
+                       for c, p in zip(bad.check, bad.period)],
             }), use_container_width=True, hide_index=True)
 
     enabled = config.get("charts", STANDARD_CHARTS)
@@ -123,12 +132,16 @@ def model_page(name):
     if custom:
         sections.append("Кастомные")
     section = choose("Раздел", sections, "section")
-    context = charts.Context(config, selected["metrics"], selected["bins"], s, pd.Timestamp(month))
+    context = charts.Context(config, selected["metrics"], selected["bins"], s, *period, label(period))
     if section == "Кастомные":
         data = load_mart(name)
         if product != ALL:
             data = data[data.product_type == product]
-        current = data[data.event_time.dt.to_period("M") == context.month.to_period("M")]
+        if context.period_type == "window":
+            end = results["runs"].report_date.max() + pd.Timedelta(days=1)
+            current = data[(data.event_time >= context.period) & (data.event_time < end)]
+        else:
+            current = data[data.event_time.dt.to_period("M") == context.period.to_period("M")]
         for function in custom:
             charts.custom(context, function, current, data[data.sample_part == "train"])
         return

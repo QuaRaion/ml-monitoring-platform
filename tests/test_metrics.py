@@ -44,10 +44,9 @@ def test_binner_missing_and_unseen():
 def test_precision_recall_use_product_cutoffs():
     rows = pd.DataFrame({"product_type": ["A", "A", "B", "B"], "score": [0.2, 0.05, 0.2, 0.6],
                          "target": [1, 0, 0, 1]})
-    cutoffs = {"A": {"review": 0.1, "reject": 0.5}, "B": {"review": 0.5, "reject": 0.5}}
+    cutoffs = {"A": 0.1, "B": 0.5}
     values = {metric: value for metric, value, *_ in quality(rows, cutoffs)}
-    assert values["precision_review"] == 1.0 and values["recall_review"] == 1.0
-    assert values["recall_reject"] == 0.5
+    assert values["precision"] == 1.0 and values["recall"] == 1.0
 
 
 def test_maturity_counts_from_month_end():
@@ -58,7 +57,7 @@ def test_maturity_counts_from_month_end():
 
 def test_config_errors_are_reported():
     config = load_config("model1")
-    config["cutoffs"]["CashLoan"] = {"review": 0.5, "reject": 0.1}
+    config["cutoffs"]["CashLoan"] = {"review": 0.1, "reject": 0.5}
     with pytest.raises(ConfigError, match="CashLoan"):
         check_config(config, "model1")
 
@@ -68,3 +67,12 @@ def test_unknown_custom_chart_is_rejected():
     config["charts"] = [{"custom": "no_such_function"}]
     with pytest.raises(ConfigError, match="no_such_function"):
         check_config(config, "model1")
+
+
+def test_statuses_use_last_30_days_even_on_first_day_of_month():
+    from monitoring.compute import slices
+
+    times = pd.date_range("2026-01-01", "2026-03-01", freq="D")
+    data = pd.DataFrame({"event_time": times, "sample_part": "prod"})
+    window = [rows for kind, *_, rows in slices(data, pd.Timestamp("2026-03-01"), 60) if kind == "window"]
+    assert len(window[0]) == 30

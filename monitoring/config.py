@@ -57,8 +57,8 @@ def check_config(config: dict, model_name: str) -> None:
     if not re.fullmatch(r"\w+(\.\w+)?", str(config["source"])):
         errors.append("source должен быть именем таблицы вида schema.table")
     for product, cut in config["cutoffs"].items():
-        if not (0 <= cut.get("review", -1) <= cut.get("reject", -1) <= 1):
-            errors.append(f"cutoffs.{product}: нужно 0 <= review <= reject <= 1")
+        if not (isinstance(cut, (int, float)) and 0 <= cut <= 1):
+            errors.append(f"cutoffs.{product}: одно число от 0 до 1")
     for name in THRESHOLDS:
         value = config["thresholds"].get(name, {})
         if not value or value.get("warning", 1) > value.get("critical", 0):

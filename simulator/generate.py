@@ -133,9 +133,8 @@ def train_and_score(data: pd.DataFrame, config: dict) -> pd.DataFrame:
 
     data = data.copy()
     data["score"] = model.predict_proba(encoder.transform(features))[:, 1].round(6)
-    review = data.product_type.map({p: c["review"] for p, c in config["cutoffs"].items()})
-    reject = data.product_type.map({p: c["reject"] for p, c in config["cutoffs"].items()})
-    data["decision"] = np.select([data.score >= reject, data.score >= review], ["reject", "review"], "approve")
+    cutoffs = config["cutoffs"]
+    data["decision"] = np.where(data.score >= data.product_type.map(cutoffs), "review", "approve")
     return data
 
 

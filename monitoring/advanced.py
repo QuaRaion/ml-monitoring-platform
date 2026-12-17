@@ -39,26 +39,25 @@ def woe_iv(n_labeled, n_bad, n_boot=300, seed=0):
 
 
 def strata(data: pd.DataFrame, cutoffs: dict) -> pd.DataFrame:
-    """Страта = продукт × интервал скора. Границы: децили train и cut-off'ы продукта."""
-    result = pd.DataFrame(index=data.index, columns=["stratum", "review", "reject"])
+    """Страта = продукт × интервал скора. Границы: децили train и cut-off продукта."""
+    result = pd.DataFrame(index=data.index, columns=["stratum", "flagged"])
     for product, rows in data.groupby("product_type"):
         cut = cutoffs[product]
         train = rows.score[rows.sample_part == "train"]
-        edges = np.unique(np.r_[np.quantile(train, np.linspace(0.1, 0.9, 9)), cut["review"], cut["reject"]])
+        edges = np.unique(np.r_[np.quantile(train, np.linspace(0.1, 0.9, 9)), cut])
         code = np.searchsorted(edges, rows.score.to_numpy(), side="right")
         result.loc[rows.index, "stratum"] = [f"{product}|{c}" for c in code]
-        result.loc[rows.index, "review"] = (rows.score >= cut["review"]).to_numpy()
-        result.loc[rows.index, "reject"] = (rows.score >= cut["reject"]).to_numpy()
-    return result.astype({"review": bool, "reject": bool})
+        result.loc[rows.index, "flagged"] = (rows.score >= cut).to_numpy()
+    return result.astype({"flagged": bool})
 
 
 def expected(period: pd.DataFrame, test: pd.DataFrame, n_sim=1000, seed=0):
     """Что было бы в периоде, если доля фрода в каждой страте осталась как на test.
 
-    period и test содержат колонки stratum, review, reject (у test ещё target).
+    period и test содержат колонки stratum и flagged (у test ещё target).
     Интервал предсказательный: учитывает неопределённость test и самого периода.
     """
-    groups = period.groupby("stratum").agg(n=("review", "size"), review=("review", "first"), reject=("reject", "first"))
+    groups = period.groupby("stratum").agg(n=("flagged", "size"), flagged=("flagged", "first"))
     observed = test.groupby("stratum").target.agg(["sum", "count"]).reindex(groups.index).fillna(0)
     prior = test.target.mean()
     bad = observed["sum"].to_numpy(float) + prior
@@ -72,12 +71,11 @@ def expected(period: pd.DataFrame, test: pd.DataFrame, n_sim=1000, seed=0):
     def metrics(bads):
         total = bads.sum(axis=-1)
         yield "fraud_rate", total / n.sum()
-        for level in ["review", "reject"]:
-            flagged = groups[level].to_numpy(bool)
-            caught = bads[..., flagged].sum(axis=-1)
-            with np.errstate(invalid="ignore", divide="ignore"):
-                yield f"precision_{level}", caught / n[flagged].sum()
-                yield f"recall_{level}", caught / total
+        flagged = groups.flagged.to_numpy(bool)
+        caught = bads[..., flagged].sum(axis=-1)
+        with np.errstate(invalid="ignore", divide="ignore"):
+            yield "precision", caught / n[flagged].sum()
+            yield "recall", caught / total
 
     for (name, value), (_, sample) in zip(metrics(mean), metrics(simulated)):
         if np.isfinite(value):

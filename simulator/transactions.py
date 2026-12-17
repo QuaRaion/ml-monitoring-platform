@@ -56,9 +56,7 @@ def main():
                                            early_stopping=False, random_state=SEED)
     model.fit(features[train], data.is_fraud[train])
     data["score"] = model.predict_proba(features)[:, 1].round(6)
-    review = data.card_type.map({p: c["review"] for p, c in cutoffs.items()})
-    reject = data.card_type.map({p: c["reject"] for p, c in cutoffs.items()})
-    data["decision"] = np.select([data.score >= reject, data.score >= review], ["reject", "review"], "approve")
+    data["decision"] = np.where(data.score >= data.card_type.map(cutoffs), "review", "approve")
 
     with get_engine().begin() as conn:
         conn.execute(text("CREATE SCHEMA IF NOT EXISTS raw"))

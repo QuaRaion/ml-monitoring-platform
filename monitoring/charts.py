@@ -21,12 +21,18 @@ class Context:
     metrics: pd.DataFrame   # один продукт
     bins: pd.DataFrame      # один продукт
     status: pd.DataFrame    # один продукт
-    month: pd.Timestamp     # выбранный месяц для таблиц и распределений
+    period_type: str        # "window" (последние 30 дней) или "month" — для таблиц и распределений
+    period: pd.Timestamp
+    label: str
 
-    def series(self, metric, feature=""):
+    def series(self, metric, feature="", period_type="month"):
         m = self.metrics
-        rows = m[(m.period_type == "month") & (m.metric == metric) & (m.feature == feature)]
+        rows = m[(m.period_type == period_type) & (m.metric == metric) & (m.feature == feature)]
         return rows.sort_values("period")
+
+    def selected(self, frame):
+        """Строки metrics или bins за выбранный период."""
+        return frame[(frame.period_type == self.period_type) & (frame.period == self.period)]
 
 
 def _rgba(color, alpha):
@@ -51,10 +57,10 @@ def add_line(fig, rows, name, color, band=True):
     )
 
 
-def shade(fig, ctx, maturity=False):
+def shade(fig, ctx, maturity=False, step="month"):
     """Фоном выделяет обучающий период, test и (для метрик качества) незрелые месяцы."""
-    months = ctx.series("model_calls")[["period", "segment", "mature"]]
-    half = pd.Timedelta(days=15)
+    months = ctx.series("model_calls", period_type=step)[["period", "segment", "mature"]]
+    half = pd.Timedelta(days=15 if step == "month" else 0.5)
 
     def band(periods, label, color, opacity):
         if len(periods):
@@ -68,9 +74,9 @@ def shade(fig, ctx, maturity=False):
         band(months[~months.mature.astype(bool)].period, "таргет не созрел", "gray", 0.25)
 
 
-def show(fig, ctx, title, percent=False, maturity=False, shading=True):
+def show(fig, ctx, title, percent=False, maturity=False, shading=True, step="month"):
     if shading:
-        shade(fig, ctx, maturity)
+        shade(fig, ctx, maturity, step)
     fig.update_layout(title=title, height=380, margin={"l": 10, "r": 10, "t": 60, "b": 10},
                       legend={"orientation": "h", "y": fig.layout.legend.y or -0.15})
     if percent:
@@ -84,13 +90,16 @@ def thresholds(fig, limits):
 
 
 def precision_recall(ctx):
-    columns = st.columns(2)
-    for column, (level, label) in zip(columns, [("review", "проверка + отказ"), ("reject", "только отказ")]):
-        fig = go.Figure()
-        add_line(fig, ctx.series(f"precision_{level}"), "Precision", COLORS[0])
-        add_line(fig, ctx.series(f"recall_{level}"), "Recall", COLORS[1])
-        with column:
-            show(fig, ctx, f"Precision и Recall: {label}", percent=True, maturity=True)
+    fig = go.Figure()
+    add_line(fig, ctx.series("precision"), "Precision", COLORS[0])
+    add_line(fig, ctx.series("recall"), "Recall", COLORS[1])
+    show(fig, ctx, "Precision и Recall на cut-off", percent=True, maturity=True)
+
+
+def _step(key):
+    """Переключатель шага для операционных графиков."""
+    choice = st.radio("Шаг", ["по месяцам", "по дням"], horizontal=True, key=f"step-{key}")
+    return "day" if choice == "по дням" else "month"
 
 
 def auc(ctx):
@@ -116,20 +125,19 @@ def adversarial(ctx):
         show(fig, ctx, "Отличимость месяца от train (0.5 — неразличимы)")
     with right:
         m = ctx.metrics
-        rows = m[(m.period == ctx.month) & (m.metric == "adversarial_importance")].sort_values("value")
+        rows = ctx.selected(m)
+        rows = rows[rows.metric == "adversarial_importance"].sort_values("value")
         if rows.empty:
             st.caption("Для месяцев обучающей выборки детектор не считается.")
             return
         fig = go.Figure(go.Bar(x=rows.value.clip(lower=0), y=rows.feature, orientation="h", marker_color=COLORS[4],
                                hovertemplate="%{y}: %{x:.3f}<extra></extra>"))
-        show(fig, ctx, f"Что изменилось, {ctx.month:%m.%Y}", shading=False)
+        show(fig, ctx, f"Что изменилось: {ctx.label}", shading=False)
 
 
 def expected_vs_actual(ctx):
     options = {
-        "Доля фрода": "fraud_rate",
-        "Recall (проверка + отказ)": "recall_review", "Precision (проверка + отказ)": "precision_review",
-        "Recall (только отказ)": "recall_reject", "Precision (только отказ)": "precision_reject",
+        "Доля фрода": "fraud_rate", "Recall": "recall", "Precision": "precision",
     }
     metric = options[st.selectbox("Ожидаемое против факта", list(options))]
     fig = go.Figure()
@@ -139,18 +147,20 @@ def expected_vs_actual(ctx):
 
 
 def model_calls(ctx):
-    calls, clients = ctx.series("model_calls"), ctx.series("unique_clients")
+    step = _step("calls")
+    calls = ctx.series("model_calls", period_type=step)
+    clients = ctx.series("unique_clients", period_type=step)
     fig = go.Figure()
     fig.add_bar(x=calls.period, y=calls.value, name="Вызовы модели", marker_color=COLORS[0])
     fig.add_scatter(x=clients.period, y=clients.value, name="Уникальные клиенты", line={"color": COLORS[1]})
-    show(fig, ctx, "ModelCalls (последний месяц может быть неполным)")
+    show(fig, ctx, "ModelCalls (последний месяц может быть неполным)", step=step)
 
 
 def decision_shares(ctx):
+    step = _step("decisions")
     fig = go.Figure()
-    for (name, label), color in zip([("review", "Ручная проверка"), ("reject", "Отказ")], [COLORS[1], COLORS[3]]):
-        add_line(fig, ctx.series(f"share_{name}"), label, color)
-    show(fig, ctx, "Доли фактических решений (остальное — одобрено)", percent=True)
+    add_line(fig, ctx.series("share_review", period_type=step), "Ручная проверка", COLORS[1])
+    show(fig, ctx, "Доля заявок на ручной проверке (остальное — одобрено)", percent=True, step=step)
 
 
 def flow_psi(ctx):
@@ -169,7 +179,8 @@ def flow_psi(ctx):
 
 
 def psi_timeline(ctx):
-    current = ctx.metrics[(ctx.metrics.period == ctx.month) & (ctx.metrics.metric == "psi")]
+    current = ctx.selected(ctx.metrics)
+    current = current[current.metric == "psi"]
     ranked = current.sort_values("value", ascending=False).feature.tolist()
     chosen = st.multiselect("Признаки на графике PSI", ranked, default=ranked[:3])
     fig = go.Figure()
@@ -180,7 +191,7 @@ def psi_timeline(ctx):
 
 
 def feature_table(ctx):
-    m = ctx.metrics[ctx.metrics.period == ctx.month]
+    m = ctx.selected(ctx.metrics)
     psi = m[m.metric == "psi"].set_index("feature")
     hit = m[m.metric == "hit_rate"].set_index("feature").value
     train = ctx.metrics[(ctx.metrics.segment == "train") & (ctx.metrics.period_type == "sample")
@@ -199,7 +210,7 @@ def feature_table(ctx):
             "Hit Rate": f"{hit[feature]:.1%}" if feature in hit else "—",
             "Статус Hit Rate": icon(drop, limits["hit_rate_drop"]) if feature in hit else "—",
         })
-    st.markdown(f"**Признаки за {ctx.month:%m.%Y}**")
+    st.markdown(f"**Признаки: {ctx.label}**")
     st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
 
 
@@ -237,10 +248,11 @@ def feature_stability(ctx):
         thresholds(fig, ctx.config["thresholds"]["psi"])
         show(fig, ctx, f"{feature}: PSI")
     with right:
+        step = _step("hit")
         fig = go.Figure()
-        add_line(fig, ctx.series("hit_rate", feature), "Hit Rate", COLORS[2])
+        add_line(fig, ctx.series("hit_rate", feature, period_type=step), "Hit Rate", COLORS[2])
         fig.update_yaxes(range=[0, 1.05])
-        show(fig, ctx, f"{feature}: Hit Rate", percent=True)
+        show(fig, ctx, f"{feature}: Hit Rate", percent=True, step=step)
 
 
 def _bucket_lines(ctx, feature, column, low, high, title, percent=False, key=""):
@@ -275,7 +287,7 @@ def _compare(ctx, feature, title):
     fig = go.Figure()
     for label, part, color in [
         ("train", rows[(rows.period_type == "sample") & (rows.segment == "train")], COLORS[0]),
-        (f"{ctx.month:%m.%Y}", rows[(rows.period_type == "month") & (rows.period == ctx.month)], COLORS[1]),
+        (ctx.label, ctx.selected(rows), COLORS[1]),
     ]:
         part = part.sort_values("bin_order")
         fig.add_bar(x=part.bin, y=part.share, name=label, marker_color=color,
@@ -288,7 +300,7 @@ def _compare(ctx, feature, title):
 
 def distribution(ctx):
     feature = _feature_select(ctx, "distribution_feature")
-    _compare(ctx, feature, f"{feature}: train и выбранный месяц")
+    _compare(ctx, feature, f"{feature}: train и выбранный период")
 
 
 def score_stability(ctx):
@@ -297,7 +309,7 @@ def score_stability(ctx):
     thresholds(fig, ctx.config["thresholds"]["psi"])
     show(fig, ctx, "PSI скора против train")
     _bin_shares(ctx, "score", "Доли скор-бакетов по месяцам (границы — децили train)")
-    _compare(ctx, "score", "Скор: train и выбранный месяц")
+    _compare(ctx, "score", "Скор: train и выбранный период")
     _bucket_lines(ctx, "score", "bad_rate", "bad_low", "bad_high", "BadRate по скор-бакетам", percent=True, key="bad")
 
 

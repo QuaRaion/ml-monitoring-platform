@@ -15,14 +15,13 @@ def test_woe_and_iv():
 
 
 def test_expected_matches_test_rates():
-    test = pd.DataFrame({"stratum": ["a"] * 1000 + ["b"] * 1000, "review": [False] * 1000 + [True] * 1000,
-                         "reject": False, "target": [1] * 10 + [0] * 990 + [1] * 200 + [0] * 800})
+    test = pd.DataFrame({"stratum": ["a"] * 1000 + ["b"] * 1000, "flagged": [False] * 1000 + [True] * 1000,
+                         "target": [1] * 10 + [0] * 990 + [1] * 200 + [0] * 800})
     values = {name: (value, low, high) for name, value, low, high in advanced.expected(test, test)}
     value, low, high = values["expected_fraud_rate"]
     assert value == pytest.approx(0.105, abs=0.002) and low < 0.105 < high
-    assert values["expected_precision_review"][0] == pytest.approx(0.2, abs=0.003)
-    assert values["expected_recall_review"][0] == pytest.approx(200 / 210, abs=0.01)
-    assert "expected_precision_reject" not in values  # отказов нет, делить не на что
+    assert values["expected_precision"][0] == pytest.approx(0.2, abs=0.003)
+    assert values["expected_recall"][0] == pytest.approx(200 / 210, abs=0.01)
 
 
 def test_adversarial_separates_only_different_samples():

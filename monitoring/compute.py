@@ -7,7 +7,8 @@ from monitoring.binning import Binner
 
 ALL = "Все продукты"
 SCORE = "score"
-DECISIONS = ["approve", "review", "reject"]
+DECISIONS = ["approve", "review"]
+WINDOW_DAYS = 30
 
 
 def is_mature(month: pd.Timestamp, report_date: pd.Timestamp, maturity_days: int) -> bool:
@@ -16,11 +17,16 @@ def is_mature(month: pd.Timestamp, report_date: pd.Timestamp, maturity_days: int
 
 
 def slices(data: pd.DataFrame, report_date, maturity_days):
-    """(period_type, period, segment, mature, строки): выборки целиком и месяцы."""
+    """(period_type, period, segment, mature, строки): выборки, последние 30 дней и месяцы."""
     for part in ["train", "val", "test"]:
         rows = data[data.sample_part == part]
         if len(rows):
             yield "sample", None, part, True, rows
+    start = report_date - pd.Timedelta(days=WINDOW_DAYS - 1)
+    window = data[(data.event_time >= start) & (data.event_time < report_date + pd.Timedelta(days=1))]
+    if len(window):
+        # статусы считаются по окну: в начале месяца календарный месяц слишком мал
+        yield "window", start, "prod" if "prod" in set(window.sample_part) else "test", False, window
     for month, rows in data.groupby(data.event_time.dt.to_period("M")):
         start = month.to_timestamp()
         parts = set(rows.sample_part.unique())
@@ -39,13 +45,33 @@ def quality(rows: pd.DataFrame, cutoffs: dict):
     yield ("fraud_rate", y.mean(), *stats.wilson(y.sum(), n), n)
     yield ("roc_auc", *stats.roc_auc(y, score), n)
     yield ("pr_auc", *stats.pr_auc(y, score), n)
-    for level in ["review", "reject"]:
-        threshold = labeled.product_type.map({p: c[level] for p, c in cutoffs.items()}).to_numpy(float)
-        flagged = score >= threshold
-        tp = int((flagged & (y == 1)).sum())
-        for metric, base in [(f"precision_{level}", int(flagged.sum())), (f"recall_{level}", int(y.sum()))]:
-            if base:
-                yield (metric, tp / base, *stats.wilson(tp, base), base)
+    flagged = score >= labeled.product_type.map(cutoffs).to_numpy(float)
+    tp = int((flagged & (y == 1)).sum())
+    for metric, base in [("precision", int(flagged.sum())), ("recall", int(y.sum()))]:
+        if base:
+            yield (metric, tp / base, *stats.wilson(tp, base), base)
+
+
+def daily(data: pd.DataFrame, features: list, product: str) -> pd.DataFrame:
+    """Операционные метрики по дням: вызовы, доля проверок, Hit Rate."""
+    day = data.event_time.dt.normalize()
+    grouped = data.groupby(day)
+    calls = grouped.size()
+    parts = grouped.sample_part.agg(lambda s: "prod" if "prod" in s.values else "test" if "test" in s.values else "train")
+
+    def frame(metric, value, low=np.nan, high=np.nan, feature=""):
+        return pd.DataFrame({"product": product, "period_type": "day", "period": calls.index,
+                             "segment": parts.to_numpy(), "mature": False, "metric": metric, "feature": feature,
+                             "value": np.asarray(value, float), "ci_low": low, "ci_high": high, "n": calls.to_numpy()})
+
+    def share(metric, flags, feature=""):
+        k = flags.groupby(day).sum()
+        return frame(metric, k / calls, *stats.wilson(k, calls), feature=feature)
+
+    frames = [frame("model_calls", calls), frame("unique_clients", grouped.client_id.nunique()),
+              share("share_review", data.decision == "review")]
+    frames += [share("hit_rate", data[name].notna(), name) for name in features]
+    return pd.concat(frames, ignore_index=True)
 
 
 def compute(data: pd.DataFrame, config: dict, report_date) -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -90,7 +116,7 @@ def compute(data: pd.DataFrame, config: dict, report_date) -> tuple[pd.DataFrame
                 # метки не нужны, поэтому считается и для незрелых месяцев
                 for metric, value, low, high in advanced.expected(rows, subset[subset.sample_part == "test"]):
                     add(metric, value, low, high)
-            if period_type == "month" and segment in ("test", "prod"):
+            if period_type != "sample" and not (rows.sample_part.isin(["train", "val"])).any():
                 auc, importance = advanced.adversarial(subset[train_mask], rows, config["features"])
                 add("adversarial_auc", *auc)
                 for name, value in importance.items():
@@ -138,4 +164,6 @@ def compute(data: pd.DataFrame, config: dict, report_date) -> tuple[pd.DataFrame
                                  "bad_low": bad_low[i], "bad_high": bad_high[i],
                                  "woe": woe[i], "woe_low": woe_low[i], "woe_high": woe_high[i]})
 
-    return pd.DataFrame(metrics), pd.DataFrame(bins)
+    features = list(kinds)
+    days = [daily(data if p == ALL else data[data.product_type == p], features, p) for p in products]
+    return pd.concat([pd.DataFrame(metrics), *days], ignore_index=True), pd.DataFrame(bins)
