@@ -5,13 +5,21 @@ import pytest
 from monitoring import advanced
 
 
-def test_woe_and_iv():
-    # бакет 0: 900 good / 10 bad; бакет 1: 100 good / 90 bad; бакет 2 пустой
-    woe, low, high, (iv, iv_low, iv_high) = advanced.woe_iv([910, 190, 0], [10, 90, 0])
-    assert woe[0] > 0 > woe[1] and np.isnan(woe[2])
-    assert woe[0] == pytest.approx(np.log(0.9 / 0.1), abs=0.1)
-    assert iv == pytest.approx((0.9 - 0.1) * np.log(9) + (0.1 - 0.9) * np.log(1 / 9), rel=0.05)
-    assert low[0] < woe[0] < high[0] and iv_low <= iv <= iv_high
+def test_bucket_risk_matches_plot_stab():
+    # бакет 0: 10 из 910, бакет 1: 90 из 190, бакет 2 пустой и неактивный
+    risk, iv = advanced.bucket_risk([910, 190, 0], [10, 90, 0], [True, True, False])
+    offset = np.log(100 / 1000)
+    assert risk["woe"][0] == pytest.approx(np.log(10 / 900) - offset)
+    assert risk["woe"][1] == pytest.approx(np.log(90 / 100) - offset) and risk["woe"][1] > 0
+    assert np.isnan(risk["woe"][2])
+    assert risk["bad_low"][1] < risk["bad_rate"][1] < risk["bad_high"][1]
+    assert iv == pytest.approx((0.1 - 0.9) * np.log(0.1 / 0.9) + (0.9 - 0.1) * np.log(0.9 / 0.1))
+
+
+def test_bucket_risk_without_bad_uses_pseudo_events():
+    risk, iv = advanced.bucket_risk([100, 100], [0, 10])
+    assert risk["bad_rate"][0] == pytest.approx(0.005) and np.isfinite(iv)
+    assert all(np.isnan(v).all() for v in advanced.bucket_risk([0, 0], [0, 0])[0].values())
 
 
 def test_expected_matches_test_rates():

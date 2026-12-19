@@ -76,3 +76,12 @@ def test_statuses_use_last_30_days_even_on_first_day_of_month():
     data = pd.DataFrame({"event_time": times, "sample_part": "prod"})
     window = [rows for kind, *_, rows in slices(data, pd.Timestamp("2026-03-01"), 60) if kind == "window"]
     assert len(window[0]) == 30
+
+
+@pytest.mark.parametrize("age, expected", [(0, "ok"), (2, "warning"), (45, "critical")])
+def test_stale_data_is_reported(age, expected):
+    from monitoring.status import evaluate
+
+    metrics = pd.DataFrame([{"product": "A", "period_type": "report", "period": pd.Timestamp("2026-12-27"),
+                             "segment": "prod", "metric": "data_age_days", "feature": "", "value": age}])
+    assert evaluate(metrics, load_config("model1")).status.tolist() == [expected]

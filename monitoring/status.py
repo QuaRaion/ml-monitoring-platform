@@ -22,6 +22,8 @@ def evaluate(metrics: pd.DataFrame, config: dict) -> pd.DataFrame:
             rows.append({"product": product, "check": check, "feature": feature, "period": period,
                          "value": value, "status": level(value, limits)})
 
+        for r in data[data.metric == "data_age_days"].itertuples():
+            add("data_age_days", "", r.value, thresholds["data_age_days"], r.period)
         for r in current[current.metric == "psi"].dropna(subset=["value"]).itertuples():
             add("psi", r.feature, r.value, thresholds["psi"], r.period)
         for r in current[current.metric == "hit_rate"].itertuples():

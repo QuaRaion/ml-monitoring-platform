@@ -11,7 +11,7 @@ from monitoring.db import get_engine
 OVERVIEW = "Обзор"
 LABELS = {"ok": "в норме", "warning": "внимание", "critical": "критично"}
 CHECKS = {"psi": "PSI", "hit_rate_drop": "падение Hit Rate", "auc_drop": "падение ROC AUC",
-          "adversarial_auc": "детектор выборок"}
+          "adversarial_auc": "детектор выборок", "data_age_days": "дней без новых данных"}
 
 st.set_page_config(page_title="Мониторинг моделей", layout="wide")
 
@@ -122,7 +122,8 @@ def model_page(name):
             st.dataframe(pd.DataFrame({
                 "Статус": bad.status.map(charts.STATUS_ICON), "Проверка": bad.check.map(CHECKS),
                 "Признак": bad.feature, "Значение": bad.value.round(3),
-                "Период": [f"{pd.Timestamp(p):%m.%Y}" if c == "auc_drop" else "последние 30 дней"
+                "Период": [f"{pd.Timestamp(p):%m.%Y}" if c == "auc_drop" else "на дату отчёта" if c == "data_age_days"
+                       else "последние 30 дней"
                        for c, p in zip(bad.check, bad.period)],
             }), use_container_width=True, hide_index=True)
 

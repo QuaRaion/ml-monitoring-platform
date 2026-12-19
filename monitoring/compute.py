@@ -101,6 +101,14 @@ def compute(data: pd.DataFrame, config: dict, report_date) -> tuple[pd.DataFrame
         codes["decision"] = subset.decision.map({d: i for i, d in enumerate(DECISIONS)})
         base = {name: np.bincount(codes[name][train_mask], minlength=len(b.labels)) for name, b in binners.items()}
         base_decision = np.bincount(codes.decision[train_mask], minlength=len(DECISIONS))
+        active = {name: np.bincount(codes[name], minlength=len(b.labels)) > 0 for name, b in binners.items()}
+
+        # отдельно от срезов: если свежих строк нет, окна за 30 дней тоже нет
+        last_day = subset.event_time.max().normalize()
+        metrics.append({"product": product, "period_type": "report", "period": report_date, "segment": "prod",
+                        "mature": False, "metric": "data_age_days", "feature": "",
+                        "value": float(max(0, (report_date - last_day).days)),
+                        "ci_low": np.nan, "ci_high": np.nan, "n": len(subset)})
 
         for period_type, period, segment, mature, rows in slices(subset, report_date, config["target_maturity_days"]):
             key = {"product": product, "period_type": period_type, "period": period,
@@ -152,17 +160,14 @@ def compute(data: pd.DataFrame, config: dict, report_date) -> tuple[pd.DataFrame
                 n_labeled = np.bincount(bucket[labeled], minlength=size)
                 n_bad = np.bincount(bucket[labeled], weights=rows.target.to_numpy(float)[labeled], minlength=size)
                 low, high = stats.wilson(counts, n)
-                woe, woe_low, woe_high, iv = advanced.woe_iv(n_labeled, n_bad)
-                if name != SCORE and mature:
-                    add("iv", *iv, size=int(n_labeled.sum()), feature=name)
-                bad_low, bad_high = stats.wilson(n_bad, n_labeled)
+                risk, iv = advanced.bucket_risk(n_labeled, n_bad, active[name])
+                if mature:
+                    add("iv", iv, size=int(n_labeled.sum()), feature=name)
                 for i, label in enumerate(binner.labels):
                     bins.append({**key, "feature": name, "bin": label, "bin_order": i, "n": int(counts[i]),
                                  "n_labeled": int(n_labeled[i]), "n_bad": int(n_bad[i]),
                                  "share": counts[i] / n, "ci_low": low[i], "ci_high": high[i],
-                                 "bad_rate": n_bad[i] / n_labeled[i] if n_labeled[i] else np.nan,
-                                 "bad_low": bad_low[i], "bad_high": bad_high[i],
-                                 "woe": woe[i], "woe_low": woe_low[i], "woe_high": woe_high[i]})
+                                 **{column: values[i] for column, values in risk.items()}})
 
     features = list(kinds)
     days = [daily(data if p == ALL else data[data.product_type == p], features, p) for p in products]

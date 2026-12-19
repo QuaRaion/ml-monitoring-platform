@@ -1,41 +1,55 @@
 """WoE/IV, ожидаемое против факта и детектор выборок (adversarial validation)."""
 import numpy as np
 import pandas as pd
+from scipy.special import logit
+from scipy.stats import beta
 from sklearn.ensemble import HistGradientBoostingClassifier
 from sklearn.model_selection import StratifiedKFold
 
 from monitoring import stats
 
 
-def woe_iv(n_labeled, n_bad, n_boot=300, seed=0):
-    """WoE = ln(доля good / доля bad) по бакетам и IV с интервалами.
+BUCKET_ALPHA = 0.32  # интервалы WoE и Bad Rate — 68%, как в plot_stab
 
-    Пустые бакеты не участвуют; к счётчикам добавляется 0.5 против деления на ноль.
+
+def avoid_null(total, bad):
+    """Псевдособытия вместо нулей: 0.5 плохих там, где их не было."""
+    total, bad = np.asarray(total, float).copy(), np.asarray(bad, float).copy()
+    zero = (total == 0) | (bad == 0)
+    total[zero] = np.maximum(total[zero], 1)
+    bad[zero] = np.minimum(np.maximum(bad[zero], 0.5), total[zero] - 0.75)
+    return total, bad
+
+
+def bucket_risk(n_labeled, n_bad, active=None):
+    """Bad Rate и WoE бакетов с интервалами и IV периода (расчёт StabPlotWoE).
+
+    WoE = logit(Bad Rate бакета) - logit(Bad Rate периода): больше нуля — риск
+    выше среднего. Интервал Bad Rate — Клоппера–Пирсона, WoE получается из его
+    границ. active отмечает бакеты, которые вообще встречаются в данных: только
+    они входят в IV.
     """
     n_labeled, n_bad = np.asarray(n_labeled, float), np.asarray(n_bad, float)
-    nan = np.full(len(n_labeled), np.nan)
-    good, bad = n_labeled - n_bad, n_bad
-    used = n_labeled > 0
-    if good.sum() < 2 or bad.sum() < 2:
-        return nan, nan, nan, (np.nan, np.nan, np.nan)
+    names = ["bad_rate", "bad_low", "bad_high", "woe", "woe_low", "woe_high"]
+    if n_labeled.sum() == 0:
+        return {name: np.full(len(n_labeled), np.nan) for name in names}, np.nan
+    active = n_labeled > 0 if active is None else np.asarray(active, bool)
+    total, bad = avoid_null(n_labeled, n_bad)
+    (total_all,), (bad_all,) = avoid_null([n_labeled.sum()], [n_bad.sum()])
 
-    def calc(g, b):
-        g_share = (g + 0.5) / (g + 0.5).sum(axis=-1, keepdims=True)
-        b_share = (b + 0.5) / (b + 0.5).sum(axis=-1, keepdims=True)
-        woe = np.log(g_share / b_share)
-        return woe, np.sum((g_share - b_share) * woe, axis=-1)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        rate = bad / total
+        low = beta.ppf(BUCKET_ALPHA / 2, bad, total - bad + 1)
+        high = beta.ppf(1 - BUCKET_ALPHA / 2, bad + 1, total - bad)
+        offset = logit(bad_all / total_all)
+        values = [rate, low, high, logit(rate) - offset, logit(low) - offset, logit(high) - offset]
+        bad_share = bad / bad_all
+        good_share = (total - bad) / (total_all - bad_all)
+        iv = np.sum(((bad_share - good_share) * np.log(bad_share / good_share))[active])
 
-    woe_used, iv = calc(good[used], bad[used])
-    half = stats.Z * np.sqrt(1 / (good[used] + 0.5) + 1 / (bad[used] + 0.5))
-    woe, low, high = nan.copy(), nan.copy(), nan.copy()
-    woe[used], low[used], high[used] = woe_used, woe_used - half, woe_used + half
-
-    counts = np.concatenate([good[used], bad[used]])
-    sample = np.random.default_rng(seed).multinomial(int(counts.sum()), counts / counts.sum(), n_boot)
-    boot = calc(sample[:, : used.sum()], sample[:, used.sum():])[1]
-    # бутстрап смещён вверх, поэтому «basic»-интервал, как для PSI
-    iv_low, iv_high = 2 * iv - np.quantile(boot, [0.975, 0.025])
-    return woe, low, high, (float(iv), float(max(0, min(iv_low, iv))), float(max(iv_high, iv)))
+    # бакеты без размеченных строк не рисуются; бесконечности (все строки — фрод) тоже
+    result = {name: np.where((n_labeled > 0) & np.isfinite(v), v, np.nan) for name, v in zip(names, values)}
+    return result, float(iv) if np.isfinite(iv) else np.nan
 
 
 def strata(data: pd.DataFrame, cutoffs: dict) -> pd.DataFrame:

@@ -7,12 +7,12 @@ import yaml
 
 MODELS_DIR = Path(__file__).resolve().parents[1] / "models"
 REQUIRED = ["name", "title", "source", "schedule", "cutoffs", "target_maturity_days", "thresholds", "features"]
-THRESHOLDS = ["psi", "hit_rate_drop", "auc_drop", "adversarial_auc"]
+THRESHOLDS = ["psi", "hit_rate_drop", "auc_drop", "adversarial_auc", "data_age_days"]
 # Пул стандартных графиков; сами функции — в monitoring/charts.py
 STANDARD_CHARTS = [
     "adversarial", "precision_recall", "auc", "fraud_rate", "expected_vs_actual",
     "model_calls", "decision_shares", "flow_psi",
-    "psi_timeline", "feature_table", "feature_stability", "feature_risk", "distribution",
+    "psi_timeline", "feature_table", "feature_stability", "distribution",
     "score_stability",
 ]
 

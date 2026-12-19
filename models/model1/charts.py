@@ -13,13 +13,13 @@ from monitoring.stats import wilson
 def fraud_by_age(current, reference, metrics):
     groups, labels = [17, 25, 35, 45, 55, 100], ["18–25", "26–35", "36–45", "46–55", "56+"]
     fig = go.Figure()
-    for name, data in [("train", reference), ("выбранный период", current)]:
+    for name, data in [("train", reference), ("period", current)]:
         data = data[data.target.notna()]
         stats = data.target.groupby(pd.cut(data.client_age, groups, labels=labels), observed=False).agg(["sum", "count"])
         rate = stats["sum"] / stats["count"]
         low, high = wilson(stats["sum"], stats["count"])
         fig.add_bar(x=labels, y=rate, name=name,
                     error_y={"type": "data", "array": high - rate, "arrayminus": rate - low})
-    fig.update_layout(title="Кастомный: доля фрода по возрасту клиента (метки периода могли не созреть)")
+    fig.update_layout(title="Bad Rate by client age <br>(train vs period)")
     fig.update_yaxes(tickformat=".1%")
     return fig
