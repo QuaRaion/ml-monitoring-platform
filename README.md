@@ -80,7 +80,7 @@ DAG'и запускаются сами в течение пары минут п�
 
 ```python
 def my_chart(current, reference, metrics):
-    """current: витрина за выбранный месяц; reference: train; metrics: история."""
+    """current: витрина за выбранный период; reference: train; metrics: история."""
     return figure  # Plotly
 ```
 
@@ -93,7 +93,7 @@ def my_chart(current, reference, metrics):
 |---|---|---|
 | Precision, Recall | по cut-off из конфига | Уилсона |
 | ROC AUC / PR AUC | по скору | Делонга / бутстрап |
-| Доли решений | по фактическому решению | Уилсона |
+| Доля ручных проверок | по фактическому решению | Уилсона |
 | PSI | Σ (p − q) · ln(p / q), q — train | бутстрап |
 | Hit Rate, BadRate | доли в месяце и бакете | Уилсона |
 | WoE | ln(доля good / доля bad) | нормальный |
