@@ -98,15 +98,14 @@ def expected(period: pd.DataFrame, test: pd.DataFrame, n_sim=1000, seed=0):
 
 
 def adversarial(reference: pd.DataFrame, current: pd.DataFrame, features: list, max_rows=4000, seed=0):
-    """ROC AUC модели, отличающей reference от current, на отложенных фолдах.
+    """ROC AUC (с интервалом) модели, отличающей reference от current, на отложенных фолдах.
 
-    Около 0.5: выборки неразличимы. Возвращает ((auc, low, high), важности).
-    Важность — падение AUC при перемешивании признака на отложенном фолде.
+    Около 0.5: выборки неразличимы.
     """
     rng = np.random.default_rng(seed)
     size = min(len(reference), len(current), max_rows)
     if size < 100:
-        return (np.nan, np.nan, np.nan), {}
+        return np.nan, np.nan, np.nan
     names = [f["name"] for f in features]
     data = pd.concat([reference[names].iloc[rng.choice(len(reference), size, replace=False)],
                       current[names].iloc[rng.choice(len(current), size, replace=False)]], ignore_index=True)
@@ -118,16 +117,10 @@ def adversarial(reference: pd.DataFrame, current: pd.DataFrame, features: list, 
     y = np.repeat([0, 1], size)
 
     predictions = np.zeros(len(y))
-    importance = np.zeros(len(names))
     for train, test in StratifiedKFold(3, shuffle=True, random_state=seed).split(x, y):
         model = HistGradientBoostingClassifier(
             max_iter=40, max_depth=3, learning_rate=0.1, min_samples_leaf=50,
             categorical_features=categorical, early_stopping=False, random_state=seed,
         ).fit(x[train], y[train])
         predictions[test] = model.predict_proba(x[test])[:, 1]
-        base = stats.roc_auc(y[test], predictions[test])[0]
-        for i in range(len(names)):
-            shuffled = x[test].copy()
-            shuffled[:, i] = rng.permutation(shuffled[:, i])
-            importance[i] += (base - stats.roc_auc(y[test], model.predict_proba(shuffled)[:, 1])[0]) / 3
-    return stats.roc_auc(y, predictions), dict(zip(names, importance))
+    return stats.roc_auc(y, predictions)

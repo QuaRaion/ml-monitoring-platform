@@ -10,7 +10,7 @@ REQUIRED = ["name", "title", "source", "schedule", "cutoffs", "target_maturity_d
 THRESHOLDS = ["psi", "hit_rate_drop", "auc_drop", "adversarial_auc", "data_age_days"]
 # Пул стандартных графиков; сами функции — в monitoring/charts.py
 STANDARD_CHARTS = [
-    "adversarial", "precision_recall", "auc", "fraud_rate", "expected_vs_actual",
+    "precision_recall", "auc", "adversarial", "fraud_rate", "expected_vs_actual",
     "model_calls", "decision_shares", "flow_psi",
     "psi_timeline", "feature_table", "feature_stability", "distribution",
     "score_stability",
@@ -71,6 +71,8 @@ def check_config(config: dict, model_name: str) -> None:
     for feature in config["features"]:
         if feature.get("type") not in ("numeric", "categorical"):
             errors.append(f"features.{feature.get('name')}: type = numeric или categorical")
+        if not isinstance(feature.get("bins", 4), int) or feature.get("bins", 4) < 2:
+            errors.append(f"features.{feature.get('name')}: bins — целое число от 2")
     custom = custom_functions(model_name)
     for chart in config.get("charts", []):
         if isinstance(chart, dict) and list(chart) == ["custom"]:

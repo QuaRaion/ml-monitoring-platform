@@ -11,7 +11,7 @@ from monitoring.db import get_engine
 OVERVIEW = "Обзор"
 LABELS = {"ok": "в норме", "warning": "внимание", "critical": "критично"}
 CHECKS = {"psi": "PSI", "hit_rate_drop": "падение Hit Rate", "auc_drop": "падение ROC AUC",
-          "adversarial_auc": "детектор выборок", "data_age_days": "дней без новых данных"}
+          "adversarial_auc": "ROC AUC prod vs ref", "data_age_days": "дней без новых данных"}
 
 st.set_page_config(page_title="Мониторинг моделей", layout="wide")
 
@@ -54,6 +54,46 @@ def badge(statuses):
     return f"{charts.STATUS_ICON[level]} {LABELS[level]}"
 
 
+def main_metrics(metrics):
+    """(название, значение, база сравнения, её имя, строка с интервалом) для главных метрик одного продукта."""
+    months = metrics[(metrics.period_type == "month") & metrics.mature.astype(bool)]
+    test = metrics[(metrics.period_type == "sample") & (metrics.segment == "test")].set_index("metric").value
+    items = []
+    for title, name in [("Precision", "precision"), ("Recall", "recall"), ("ROC AUC", "roc_auc"),
+                        ("Average Precision", "pr_auc")]:
+        rows = months[(months.metric == name) & months.value.notna()].sort_values("period")
+        if len(rows):
+            items.append((title, name, rows.iloc[-1], test.get(name)))
+    rows = metrics[(metrics.period_type == "window") & (metrics.metric == "adversarial_auc") & metrics.value.notna()]
+    if len(rows):
+        items.append(("ROC AUC prod vs ref", "adversarial_auc", rows.iloc[0], 0.5))
+    return items
+
+
+def show_number(name, value):
+    return f"{value:.1%}" if name in ("precision", "recall") else f"{value:.3f}"
+
+
+def metric_cards(metrics):
+    items = main_metrics(metrics)
+    if not items:
+        return
+    for column, (title, name, row, base) in zip(st.columns(len(items)), items):
+        interval = f"95% интервал: {show_number(name, row.ci_low)} – {show_number(name, row.ci_high)}."
+        if name == "adversarial_auc":
+            delta, color = f"{row.value - base:+.3f} к 0.5", "inverse"
+            about = "Насколько прод за последние 30 дней отличается от train: 0.5 — неотличим, 1 — полностью другой. "
+        else:
+            gap = None if base is None else row.value - base
+            delta = None if gap is None else (f"{gap * 100:+.1f} п.п." if "%" in show_number(name, 0) else f"{gap:+.3f}") + " к test"
+            color, about = "normal", "Последний созревший месяц против test. "
+        column.metric(title, show_number(name, row.value), delta, delta_color=color, help=about + interval)
+    mature = [row.period for _, name, row, _ in items if name != "adversarial_auc"]
+    if mature:
+        st.caption(f"Качество — за {mature[0]:%m.%Y} (последний месяц с созревшим таргетом), "
+                   "prod vs ref — за последние 30 дней.")
+
+
 def overview(models):
     st.title("Обзор моделей")
     rows = []
@@ -73,6 +113,8 @@ def overview(models):
             "Критичных": int((s.status == "critical").sum()),
             "Предупреждений": int((s.status == "warning").sum()),
             "Отчёт на": f"{results['runs'].report_date.max():%d.%m.%Y}",
+            **{title: show_number(metric, row.value) for title, metric, row, _ in
+               main_metrics(results["metrics"][results["metrics"]["product"] == ALL])},
             **{p: badge(g.status) for p, g in sorted(s.groupby("product"), key=lambda item: (item[0] != ALL, item[0]))},
         })
     table = pd.DataFrame(rows)
@@ -107,8 +149,8 @@ def model_page(name):
         return "последние 30 дней" if item[0] == "window" else f"{item[1]:%m.%Y}"
 
     period = st.sidebar.selectbox("Показать данные за", periods, format_func=label,
-                                  help="Влияет на таблицу признаков, сравнение распределений, детектор "
-                                       "«что изменилось» и кастомные графики. Графики по времени показывают всё.")
+                                  help="Влияет на таблицу признаков, сравнение распределений и кастомные "
+                                       "графики. Графики по времени от него не зависят.")
     s = selected["status"]
     st.caption(f"Отчёт на {results['runs'].report_date.max():%d.%m.%Y} · "
                f"таргет созревает {config['target_maturity_days']} дней · "
@@ -116,6 +158,7 @@ def model_page(name):
                + ", ".join(f"{p} {c}" for p, c in config["cutoffs"].items()
                            if product in (ALL, p)))
     st.subheader(badge(s.status))
+    metric_cards(m)
     bad = s[s.status != "ok"].sort_values("value", ascending=False)
     if len(bad):
         with st.expander(f"Отклонения: {len(bad)}"):

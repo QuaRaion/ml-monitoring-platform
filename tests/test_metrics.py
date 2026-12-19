@@ -41,6 +41,26 @@ def test_binner_missing_and_unseen():
     assert [categorical.labels[i] for i in categorical.transform(pd.Series(["b", "z", None]))] == ["b", "другое", MISSING]
 
 
+def test_feature_bins_are_limited():
+    assert len(Binner(pd.Series(np.arange(100.0)), "numeric").cuts) == 3  # 4 бакета
+    assert len(Binner(pd.Series(np.arange(100.0)), "numeric", 10).cuts) == 9
+    assert len(Binner(pd.Series([0.0, 1.0] * 50), "numeric").cuts) == 1  # значений меньше, чем бакетов
+    many = Binner(pd.Series(list("aaaabbbccdde")), "categorical")
+    assert many.labels == ["a", "b", "c", "другое", MISSING]
+
+
+def test_immature_months_do_not_change_auc_status():
+    from monitoring.status import evaluate
+
+    def row(kind, segment, period, mature, value):
+        return {"product": "A", "period_type": kind, "segment": segment, "period": pd.Timestamp(period),
+                "mature": mature, "metric": "roc_auc", "feature": "", "value": value}
+
+    metrics = pd.DataFrame([row("sample", "test", None, True, 0.8), row("month", "prod", "2026-09-01", True, 0.8),
+                            row("month", "prod", "2026-12-01", False, 0.5)])
+    assert evaluate(metrics, load_config("model1")).status.tolist() == ["ok"]
+
+
 def test_precision_recall_use_product_cutoffs():
     rows = pd.DataFrame({"product_type": ["A", "A", "B", "B"], "score": [0.2, 0.05, 0.2, 0.6],
                          "target": [1, 0, 0, 1]})
@@ -83,5 +103,5 @@ def test_stale_data_is_reported(age, expected):
     from monitoring.status import evaluate
 
     metrics = pd.DataFrame([{"product": "A", "period_type": "report", "period": pd.Timestamp("2026-12-27"),
-                             "segment": "prod", "metric": "data_age_days", "feature": "", "value": age}])
+                             "segment": "prod", "mature": False, "metric": "data_age_days", "feature": "", "value": age}])
     assert evaluate(metrics, load_config("model1")).status.tolist() == [expected]

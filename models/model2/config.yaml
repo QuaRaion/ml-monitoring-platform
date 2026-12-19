@@ -19,8 +19,9 @@ thresholds:
 
 # свой набор и порядок графиков
 charts:
-  - adversarial
   - precision_recall
+  - auc
+  - adversarial
   - expected_vs_actual
   - model_calls
   - decision_shares
@@ -28,6 +29,7 @@ charts:
   - feature_table
   - feature_stability
   - score_stability
+  - custom: gain_chart
   - custom: amount_by_hour
 
 features:

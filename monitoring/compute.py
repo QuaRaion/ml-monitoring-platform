@@ -3,7 +3,7 @@ import numpy as np
 import pandas as pd
 
 from monitoring import advanced, stats
-from monitoring.binning import Binner
+from monitoring.binning import FEATURE_BINS, SCORE_BINS, Binner
 
 ALL = "Все продукты"
 SCORE = "score"
@@ -81,6 +81,7 @@ def compute(data: pd.DataFrame, config: dict, report_date) -> tuple[pd.DataFrame
     data["event_time"] = pd.to_datetime(data.event_time)
     kinds = {f["name"]: f["type"] for f in config["features"]}
     columns = {**kinds, SCORE: "numeric"}
+    n_bins = {**{f["name"]: f.get("bins", FEATURE_BINS) for f in config["features"]}, SCORE: SCORE_BINS}
 
     metrics, bins = [], []
     data = data.join(advanced.strata(data, config["cutoffs"]))
@@ -94,7 +95,7 @@ def compute(data: pd.DataFrame, config: dict, report_date) -> tuple[pd.DataFrame
         if not train_mask.any():
             raise ValueError(f"нет строк train для продукта {product}")
 
-        binners = {name: Binner(subset[name][train_mask], kind) for name, kind in columns.items()}
+        binners = {name: Binner(subset[name][train_mask], kind, n_bins[name]) for name, kind in columns.items()}
         codes = pd.DataFrame(
             {name: binner.transform(subset[name]) for name, binner in binners.items()}, index=subset.index
         )
@@ -125,12 +126,10 @@ def compute(data: pd.DataFrame, config: dict, report_date) -> tuple[pd.DataFrame
                 for metric, value, low, high in advanced.expected(rows, subset[subset.sample_part == "test"]):
                     add(metric, value, low, high)
             if period_type != "sample" and not (rows.sample_part.isin(["train", "val"])).any():
-                auc, importance = advanced.adversarial(subset[train_mask], rows, config["features"])
-                add("adversarial_auc", *auc)
-                for name, value in importance.items():
-                    add("adversarial_importance", value, feature=name)
+                add("adversarial_auc", *advanced.adversarial(subset[train_mask], rows, config["features"]))
             add("unique_clients", rows.client_id.nunique())
-            if mature:
+            if period_type != "window":
+                # незрелые месяцы тоже считаются, но в статусах не участвуют
                 for metric, value, low, high, size in quality(rows, config["cutoffs"]):
                     add(metric, value, low, high, size)
                 add("labeled_share", rows.target.notna().mean())
@@ -156,12 +155,12 @@ def compute(data: pd.DataFrame, config: dict, report_date) -> tuple[pd.DataFrame
                     filled = int(rows[name].notna().sum())
                     add("hit_rate", filled / n, *stats.wilson(filled, n), feature=name)
 
-                labeled = rows.target.notna().to_numpy() & mature
+                labeled = rows.target.notna().to_numpy()
                 n_labeled = np.bincount(bucket[labeled], minlength=size)
                 n_bad = np.bincount(bucket[labeled], weights=rows.target.to_numpy(float)[labeled], minlength=size)
                 low, high = stats.wilson(counts, n)
                 risk, iv = advanced.bucket_risk(n_labeled, n_bad, active[name])
-                if mature:
+                if labeled.any():
                     add("iv", iv, size=int(n_labeled.sum()), feature=name)
                 for i, label in enumerate(binner.labels):
                     bins.append({**key, "feature": name, "bin": label, "bin_order": i, "n": int(counts[i]),

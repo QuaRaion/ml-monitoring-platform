@@ -23,9 +23,9 @@ thresholds:
 
 # Какие графики показывать и в каком порядке. Без этого блока — все стандартные.
 charts:
-  - adversarial
   - precision_recall
   - auc
+  - adversarial
   - fraud_rate
   - expected_vs_actual
   - model_calls
@@ -36,7 +36,8 @@ charts:
   - feature_stability
   - distribution
   - score_stability
-  - custom: fraud_by_age          # функция из charts.py этой папки
+  - custom: gain_chart            # функции из charts.py этой папки
+  - custom: fraud_by_age
 
 features:
   - {name: loan_amount, type: numeric}

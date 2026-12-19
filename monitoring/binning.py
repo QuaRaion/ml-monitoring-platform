@@ -3,6 +3,7 @@ import numpy as np
 import pandas as pd
 
 MISSING, OTHER = "нет значения", "другое"
+FEATURE_BINS, SCORE_BINS = 4, 10
 
 
 def _fmt(x: float) -> str:
@@ -10,11 +11,12 @@ def _fmt(x: float) -> str:
 
 
 class Binner:
-    def __init__(self, train: pd.Series, kind: str, n_bins: int = 10):
+    def __init__(self, train: pd.Series, kind: str, n_bins: int = FEATURE_BINS):
         self.kind = kind
         if kind == "numeric":
             values = train.dropna().astype(float)
-            quantiles = np.quantile(values, np.linspace(0, 1, n_bins + 1)[1:-1]) if len(values) else []
+            # higher: граница — реальное значение, иначе у дискретных признаков бывают пустые бакеты
+            quantiles = np.quantile(values, np.linspace(0, 1, n_bins + 1)[1:-1], method="higher") if len(values) else []
             cuts = np.unique(quantiles)
             # граница, равная минимуму, дала бы пустой первый бакет
             self.cuts = cuts[cuts > values.min()] if len(values) else cuts
@@ -26,7 +28,10 @@ class Binner:
                 self.labels += [f"{a} – {b}" for a, b in zip(edges, edges[1:])]
                 self.labels += [f"≥ {edges[-1]}"]
         else:
-            self.labels = sorted(train.dropna().astype(str).unique()) + [OTHER]
+            values = train.dropna().astype(str)
+            # лишние категории уходят в «другое»: остаются n_bins - 1 самых частых
+            top = values.value_counts().index
+            self.labels = sorted(top if len(top) <= n_bins else top[:n_bins - 1]) + [OTHER]
         self.labels = self.labels + [MISSING]
 
     def transform(self, values: pd.Series) -> np.ndarray:

@@ -18,7 +18,7 @@ def test_model_page(product, section):
     app.query_params.update({"model": "model1", "product": product, "section": section})
     app.run()
     assert not app.exception, app.exception[0].message
-    assert app.get("plotly_chart")
+    assert app.get("plotly_chart") and len(app.metric) == 5
 
 
 def test_overview():

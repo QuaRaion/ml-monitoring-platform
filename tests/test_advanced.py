@@ -39,7 +39,7 @@ def test_adversarial_separates_only_different_samples():
     def sample(shift):
         return pd.DataFrame({"x": rng.normal(shift, 1, 2000), "c": rng.choice(["a", "b"], 2000)})
 
-    same, _ = advanced.adversarial(sample(0), sample(0), features)
-    moved, importance = advanced.adversarial(sample(0), sample(1), features)
+    same = advanced.adversarial(sample(0), sample(0), features)
+    moved = advanced.adversarial(sample(0), sample(1), features)
     assert abs(same[0] - 0.5) < 0.04
-    assert moved[0] > 0.7 and importance["x"] > importance["c"]
+    assert moved[0] > 0.7
