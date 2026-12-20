@@ -79,15 +79,15 @@ def metric_cards(metrics):
     if not items:
         return
     for column, (title, name, row, base) in zip(st.columns(len(items)), items):
-        interval = f"95% интервал: {show_number(name, row.ci_low)} – {show_number(name, row.ci_high)}."
+        interval = f"ДИ 95%: {show_number(name, row.ci_low)} – {show_number(name, row.ci_high)}"
         if name == "adversarial_auc":
             delta, color = f"{row.value - base:+.3f} к 0.5", "inverse"
-            about = "Насколько прод за последние 30 дней отличается от train: 0.5 — неотличим, 1 — полностью другой. "
+            about = "last 30 days vs train"
         else:
             gap = None if base is None else row.value - base
             delta = None if gap is None else (f"{gap * 100:+.1f} п.п." if "%" in show_number(name, 0) else f"{gap:+.3f}") + " к test"
-            color, about = "normal", "Последний созревший месяц против test. "
-        column.metric(title, show_number(name, row.value), delta, delta_color=color, help=about + interval)
+            color, about = "normal", "last month vs test"
+        column.metric(title, show_number(name, row.value), delta, delta_color=color, help=f"{about}  \n{interval}")
     mature = [row.period for _, name, row, _ in items if name != "adversarial_auc"]
     if mature:
         st.caption(f"Качество — за {mature[0]:%m.%Y} (последний месяц с созревшим таргетом), "

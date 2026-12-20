@@ -11,7 +11,7 @@ THRESHOLDS = ["psi", "hit_rate_drop", "auc_drop", "adversarial_auc", "data_age_d
 # Пул стандартных графиков; сами функции — в monitoring/charts.py
 STANDARD_CHARTS = [
     "precision_recall", "auc", "adversarial", "fraud_rate", "expected_vs_actual",
-    "model_calls", "decision_shares", "flow_psi",
+    "model_calls", "flow_shares",
     "psi_timeline", "feature_table", "feature_stability", "distribution",
     "score_stability",
 ]

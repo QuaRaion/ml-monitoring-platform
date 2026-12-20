@@ -53,7 +53,7 @@ def quality(rows: pd.DataFrame, cutoffs: dict):
 
 
 def daily(data: pd.DataFrame, features: list, product: str) -> pd.DataFrame:
-    """Операционные метрики по дням: вызовы, доля проверок, Hit Rate."""
+    """Операционные метрики по дням: вызовы, Bad Rate, Hit Rate."""
     day = data.event_time.dt.normalize()
     grouped = data.groupby(day)
     calls = grouped.size()
@@ -69,7 +69,7 @@ def daily(data: pd.DataFrame, features: list, product: str) -> pd.DataFrame:
         return frame(metric, k / calls, *stats.wilson(k, calls), feature=feature)
 
     frames = [frame("model_calls", calls), frame("unique_clients", grouped.client_id.nunique()),
-              share("share_review", data.decision == "review")]
+              frame("fraud_rate", grouped.target.mean())]  # только по строкам с меткой
     frames += [share("hit_rate", data[name].notna(), name) for name in features]
     return pd.concat(frames, ignore_index=True)
 
@@ -86,8 +86,6 @@ def compute(data: pd.DataFrame, config: dict, report_date) -> tuple[pd.DataFrame
     metrics, bins = [], []
     data = data.join(advanced.strata(data, config["cutoffs"]))
     products = [ALL] + sorted(data.product_type.unique())
-    train_all = data[data.sample_part == "train"]
-    product_train = np.array([(train_all.product_type == p).sum() for p in products[1:]])
 
     for product in products:
         subset = data if product == ALL else data[data.product_type == product]
@@ -101,7 +99,6 @@ def compute(data: pd.DataFrame, config: dict, report_date) -> tuple[pd.DataFrame
         )
         codes["decision"] = subset.decision.map({d: i for i, d in enumerate(DECISIONS)})
         base = {name: np.bincount(codes[name][train_mask], minlength=len(b.labels)) for name, b in binners.items()}
-        base_decision = np.bincount(codes.decision[train_mask], minlength=len(DECISIONS))
         active = {name: np.bincount(codes[name], minlength=len(b.labels)) > 0 for name, b in binners.items()}
 
         # отдельно от срезов: если свежих строк нет, окна за 30 дней тоже нет
@@ -138,13 +135,11 @@ def compute(data: pd.DataFrame, config: dict, report_date) -> tuple[pd.DataFrame
             low, high = stats.wilson(decision, n)
             for i, name in enumerate(DECISIONS):
                 add(f"share_{name}", decision[i] / n, low[i], high[i])
-            add("psi_decision", *stats.psi(decision, base_decision))
             if product == ALL:
                 mix = np.array([(rows.product_type == p).sum() for p in products[1:]])
                 low, high = stats.wilson(mix, n)
                 for i, name in enumerate(products[1:]):
                     add("product_share", mix[i] / n, low[i], high[i], feature=name)
-                add("psi_product", *stats.psi(mix, product_train))
 
             for name, binner in binners.items():
                 size = len(binner.labels)

@@ -24,7 +24,7 @@ charts:
   - adversarial
   - expected_vs_actual
   - model_calls
-  - decision_shares
+  - flow_shares
   - psi_timeline
   - feature_table
   - feature_stability

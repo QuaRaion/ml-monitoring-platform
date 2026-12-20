@@ -2,7 +2,7 @@
 
 Оформление повторяет функцию plot_stab: пары графиков 1x2, заголовок в две
 строки, все бакеты сразу, распределение площадями с PSI, hovermode="x".
-Фон прозрачный. По времени видны последние 6 месяцев, остальное — прокруткой.
+Фон прозрачный. По времени видны последние 13 месяцев, остальное — прокруткой.
 """
 import importlib.util
 from dataclasses import dataclass
@@ -14,7 +14,7 @@ from plotly.colors import qualitative
 from plotly.subplots import make_subplots
 
 from monitoring.binning import MISSING
-from monitoring.compute import ALL
+from monitoring.compute import ALL, DECISIONS, SCORE
 from monitoring.config import MODELS_DIR
 
 COLORS = qualitative.Plotly
@@ -22,7 +22,7 @@ GRAY = "#7f7f7f"
 TEXT = "#6b7688"  # фон прозрачный, поэтому цвет читается и на светлом, и на тёмном
 GRID = "rgba(128,128,128,0.25)"
 CLEAR = "rgba(0,0,0,0)"
-VISIBLE_MONTHS = 6
+VISIBLE_MONTHS = 13
 PSI_TICKS = [0, 0.01, 0.05, 0.1, 0.25, 0.5, 1, 2, 4]
 CI_OPACITY = 0.2
 HALF_MONTH = pd.Timedelta(days=15)
@@ -70,7 +70,13 @@ def panels(titles, psi_axis=(), spacing=0.03, widths=None):
     )
 
 
-def add_line(fig, rows, name, color, col=1, band=True, legend=True, ci="95%", scale=None):
+def stacked(titles, second_axis=False):
+    """Графики друг под другом с общей осью времени. second_axis — вторая ось Y у верхнего."""
+    return make_subplots(rows=len(titles), cols=1, subplot_titles=titles, shared_xaxes=True, vertical_spacing=0.16,
+                         specs=[[{"secondary_y": second_axis and i == 0}] for i in range(len(titles))])
+
+
+def add_line(fig, rows, name, color, col=1, band=True, legend=True, ci="95%", scale=None, row=1, **axis):
     """Линия с полупрозрачным интервалом; легенда скрывает их вместе. scale меняет высоту, но не подписи."""
     scale = scale or (lambda v: v)
     rows = rows.dropna(subset=["value"])
@@ -79,13 +85,13 @@ def add_line(fig, rows, name, color, col=1, band=True, legend=True, ci="95%", sc
         fig.add_scatter(
             x=list(limits.period) + list(limits.period[::-1]), y=list(scale(limits.ci_high)) + list(scale(limits.ci_low[::-1])),
             fill="toself", fillcolor=_rgba(color, CI_OPACITY), line={"width": 0},
-            hoverinfo="skip", showlegend=False, legendgroup=name, row=1, col=col,
+            hoverinfo="skip", showlegend=False, legendgroup=name, row=row, col=col, **axis,
         )
     hover = "%{customdata[3]:.4g}" + (f" [%{{customdata[0]:.4g}}; %{{customdata[1]:.4g}}] {ci} CI" if len(limits) else "")
     fig.add_scatter(
         x=rows.period, y=scale(rows.value), name=name, mode="lines+markers" if len(rows) < 60 else "lines",
         line={"color": color}, legendgroup=name, showlegend=legend, customdata=rows[["ci_low", "ci_high", "n", "value"]],
-        hovertemplate=hover + ", n=%{customdata[2]}", row=1, col=col,
+        hovertemplate=hover + ", n=%{customdata[2]}", row=row, col=col, **axis,
     )
 
 
@@ -101,24 +107,16 @@ def psi_axis(fig, values, col=1, **axis):
                      zeroline=False, row=1, col=col, **axis)
 
 
-def add_distribution(fig, parts, psi, col, legend, bars=False):
-    """Доли (площадями или столбцами) и PSI жирной линией на второй оси. parts: (имя, цвет, строки)."""
+def add_distribution(fig, parts, psi, col):
+    """Доли бакетов площадями и PSI на второй оси. parts: (имя, цвет, строки)."""
     for name, color, rows in parts:
-        common = {"x": rows.period, "y": rows.share, "name": name, "legendgroup": name, "showlegend": legend,
-                  "hovertemplate": "%{y:.1%}", "row": 1, "col": col}
-        if bars:
-            fig.add_bar(marker_color=_rgba(color, 0.7), **common)
-        else:
-            fig.add_scatter(mode="lines", stackgroup=f"share{col}", line={"color": color, "width": 0.5},
-                            fillcolor=_rgba(color, 0.7), **common)
-    # светлая обводка: чёрная линия должна быть видна и на тёмной странице
-    fig.add_scatter(x=psi.period, y=psi_scale(psi.value), legendgroup="PSI", showlegend=False, hoverinfo="skip",
-                    mode="lines", line={"color": "white", "width": 6}, row=1, col=col, secondary_y=True)
-    fig.add_scatter(x=psi.period, y=psi_scale(psi.value), customdata=psi.value, name="PSI", legendgroup="PSI",
-                    mode="lines+markers", line={"color": "black", "width": 3}, hovertemplate="%{customdata:.3f}",
-                    showlegend=col == 2 or legend, row=1, col=col, secondary_y=True)
-    if bars:
-        fig.update_layout(barmode="stack")
+        fig.add_scatter(
+            x=rows.period, y=rows.share, name=name, mode="lines", stackgroup="share",
+            line={"color": color, "width": 0.5}, fillcolor=_rgba(color, 0.7), legendgroup=name, showlegend=False,
+            hovertemplate="%{y:.1%}", row=1, col=col,
+        )
+    fig.add_scatter(x=psi.period, y=psi_scale(psi.value), customdata=psi.value, name="PSI", mode="lines+markers",
+                    line={"color": "black"}, hovertemplate="%{customdata:.3f}", row=1, col=col, secondary_y=True)
     fig.update_yaxes(range=[0, 1], tickformat=".0%", row=1, col=col, secondary_y=False)
     psi_axis(fig, psi.value, col, showgrid=False, title_text="PSI", title_standoff=2, secondary_y=True)
 
@@ -128,19 +126,19 @@ def add_thresholds(fig, limits, col=1, scale=lambda v: v):
     fig.add_hline(y=float(scale(limits["critical"])), line_dash="dash", line_color="red", row=1, col=col)
 
 
-def time_axis(fig, ctx, col=1, maturity=False, step="month"):
-    """Последние 6 месяцев с прокруткой, границы train | test | prod, красная зона незрелого таргета."""
+def time_axis(fig, ctx, col=1, maturity=False, step="month", row=1, slider=True):
+    """Последние 13 месяцев с прокруткой, границы train | test | prod, красная зона незрелого таргета."""
     months = ctx.series("model_calls")[["period", "segment", "mature"]]
     shift = HALF_MONTH if step == "month" else pd.Timedelta(0)
     first, last = months.period.min() - HALF_MONTH, months.period.max() + (HALF_MONTH if step == "month" else 2 * HALF_MONTH)
     fig.update_xaxes(tickmode="array", tickvals=months.period, tickformat="%Y-%m", tickangle=-45,
                      range=[max(first, last - pd.DateOffset(months=VISIBLE_MONTHS)), last],
-                     rangeslider={"visible": True, "thickness": 0.07, "range": [first, last], "bgcolor": CLEAR},
-                     row=1, col=col)
+                     rangeslider={"visible": slider, "thickness": 0.07 / row, "range": [first, last], "bgcolor": CLEAR},
+                     row=row, col=col)
 
     def note(x, text):
         fig.add_annotation(x=x, y=1, yref="y domain", text=text, showarrow=False, xanchor="left", yanchor="bottom",
-                           font={"size": 11}, row=1, col=col)
+                           font={"size": 11}, row=row, col=col)
 
     for segment, title in [("train", "train"), ("test", "test"), ("prod", "prod")]:
         periods = months[months.segment == segment].period
@@ -148,17 +146,17 @@ def time_axis(fig, ctx, col=1, maturity=False, step="month"):
             start = periods.min() - shift
             note(start, title)
             if segment != "train":
-                fig.add_vline(x=start, line_dash="dash", line_color=TEXT, line_width=1, row=1, col=col)
+                fig.add_vline(x=start, line_dash="dash", line_color=TEXT, line_width=1, row=row, col=col)
     immature = months[~months.mature.astype(bool)].period
     if maturity and len(immature):
         fig.add_vrect(x0=immature.min() - shift, x1=last, fillcolor="red", opacity=0.15, line_width=0,
-                      layer="below", row=1, col=col)
+                      layer="below", row=row, col=col)
         fig.add_annotation(x=immature.min() - shift, y=1, yref="y domain", text="таргет не созрел", showarrow=False,
-                           xanchor="left", yanchor="top", xshift=3, font={"size": 11}, row=1, col=col)
+                           xanchor="left", yanchor="top", xshift=3, font={"size": 11}, row=row, col=col)
 
 
-def style(fig):
-    fig.update_layout(template="plotly", hovermode="x", dragmode="pan", height=500, paper_bgcolor=CLEAR, plot_bgcolor=CLEAR,
+def style(fig, height=500):
+    fig.update_layout(template="plotly", hovermode="x", dragmode="pan", height=height, paper_bgcolor=CLEAR, plot_bgcolor=CLEAR,
                       margin={"l": 50, "r": 20, "t": 90, "b": 20})
     font = {"color": TEXT}
     fig.update_layout(font=font, title_font=font, legend_font=font)
@@ -172,9 +170,9 @@ def style(fig):
     return fig
 
 
-def show(fig, key=None):
+def show(fig, key=None, height=500):
     # theme=None: иначе Streamlit заменит оформление своим
-    st.plotly_chart(style(fig), use_container_width=True, theme=None, key=key)
+    st.plotly_chart(style(fig, height), use_container_width=True, theme=None, key=key)
 
 
 def _step(key):
@@ -183,16 +181,11 @@ def _step(key):
     return "day" if choice == "по дням" else "month"
 
 
-def _pair(ctx, items, step="month", maturity=False, percent=False, bars=False):
+def _pair(ctx, items, step="month", maturity=False, percent=False):
     """Несколько одиночных метрик рядом. items: (заголовок, метрика)."""
     fig = panels([f"{title} <br>({ctx.product})" for title, _ in items])
     for i, (title, metric) in enumerate(items, start=1):
-        rows = ctx.series(metric, period_type=step)
-        if bars:
-            fig.add_bar(x=rows.period, y=rows.value, name=title, marker_color=COLORS[i - 1], showlegend=False,
-                        hovertemplate="%{y:,.0f}", row=1, col=i)
-        else:
-            add_line(fig, rows, title, COLORS[i - 1], col=i, legend=False)
+        add_line(fig, ctx.series(metric, period_type=step), title, COLORS[i - 1], col=i, legend=False)
         time_axis(fig, ctx, i, maturity=maturity, step=step)
     if percent:
         fig.update_yaxes(tickformat=".0%")
@@ -240,36 +233,37 @@ def expected_vs_actual(ctx):
 # ---------- поток ----------
 
 def model_calls(ctx):
-    fig = _pair(ctx, [("Model calls over time", "model_calls"), ("Unique clients over time", "unique_clients")],
-                step=_step("calls"), bars=True)
-    show(fig)
-    st.caption("Последний месяц может быть неполным.")
+    step = _step("calls")
+    fig = stacked([f"Model calls and Bad Rate over time <br>({ctx.product})",
+                   f"Unique clients over time <br>({ctx.product})"], second_axis=True)
+    for i, (name, metric, color) in enumerate([("Model calls", "model_calls", COLORS[0]),
+                                               ("Unique clients", "unique_clients", COLORS[2])], start=1):
+        rows = ctx.series(metric, period_type=step)
+        fig.add_bar(x=rows.period, y=rows.value, name=name, marker_color=color, opacity=0.7,
+                    hovertemplate="%{y:,.0f}", row=i, col=1)
+        time_axis(fig, ctx, maturity=i == 1, step=step, row=i, slider=i == 2)
+    add_line(fig, ctx.series("fraud_rate", period_type=step), "Bad Rate", COLORS[1], band=False, secondary_y=True)
+    fig.update_yaxes(tickformat=".0%", rangemode="tozero", showgrid=False, title_text="Bad Rate", row=1, col=1,
+                     secondary_y=True)
+    show(fig, height=800)
+    st.caption("Последний месяц может быть неполным. Красная зона относится к Bad Rate.")
 
 
-def decision_shares(ctx):
-    fig = _pair(ctx, [("Manual review rate over time", "share_review")], step=_step("decisions"))
-    fig.update_yaxes(tickformat=".1%")
-    show(fig)
-
-
-def flow_psi(ctx):
-    def part(name, color, rows):
-        return name, color, rows.assign(share=rows.value)
-
+def flow_shares(ctx):
     m = ctx.metrics
     products = sorted(m[m.metric == "product_share"].feature.unique())
-    titles = [f"Decision distribution over time <br>({ctx.product})"]
+    groups = [("Decision", [(d, ctx.series(f"share_{d}")) for d in DECISIONS])]
     if products:
-        titles.append(f"Product distribution over time <br>({ctx.product})")
-    fig = panels(titles, psi_axis=(1, 2), spacing=0.08)
-    add_distribution(fig, [part(d, COLORS[i], ctx.series(f"share_{d}")) for i, d in enumerate(["approve", "review"])],
-                     ctx.series("psi_decision"), 1, legend=True, bars=True)
-    if products:
-        add_distribution(fig, [part(p, COLORS[i + 2], ctx.series("product_share", p)) for i, p in enumerate(products)],
-                         ctx.series("psi_product"), 2, legend=True, bars=True)
-        fig.data[-1].showlegend = False  # PSI в легенде один раз
-    for i in range(1, len(titles) + 1):
+        groups.append(("Product", [(p, ctx.series("product_share", p)) for p in products]))
+    fig = panels([f"{title} distribution over time <br>({ctx.product})" for title, _ in groups])
+    colors = iter(COLORS)
+    for i, (_, parts) in enumerate(groups, start=1):
+        for name, rows in parts:
+            fig.add_bar(x=rows.period, y=rows.value, name=name, marker_color=next(colors), opacity=0.7,
+                        hovertemplate="%{y:.1%}", row=1, col=i)
         time_axis(fig, ctx, i)
+    fig.update_layout(barmode="stack")
+    fig.update_yaxes(range=[0, 1], tickformat=".0%")
     show(fig)
 
 
@@ -277,28 +271,29 @@ def flow_psi(ctx):
 
 def psi_timeline(ctx):
     step = _step("hit")
-    psi = ctx.metrics[(ctx.metrics.metric == "psi") & (ctx.metrics.period_type == "month")]
+    m = ctx.metrics[ctx.metrics.feature != SCORE]  # скор — в своём разделе
+    psi = m[(m.metric == "psi") & (m.period_type == "month")]
     order = psi.sort_values("period").groupby("feature").value.last().sort_values(ascending=False).index
-    fig = panels([f"PSI by features over time <br>({ctx.product})", f"Hit Rate by features over time <br>({ctx.product})"])
+    fig = stacked([f"PSI by features over time <br>({ctx.product})", f"Hit Rate by features over time <br>({ctx.product})"])
     for i, feature in enumerate(order):
         color = COLORS[i] if i < len(COLORS) else GRAY
         add_line(fig, ctx.series("psi", feature), feature, color, scale=psi_scale)
-        add_line(fig, ctx.series("hit_rate", feature, period_type=step), feature, color, col=2, legend=False)
+        add_line(fig, ctx.series("hit_rate", feature, period_type=step), feature, color, row=2, legend=False)
     add_thresholds(fig, ctx.config["thresholds"]["psi"], scale=psi_scale)
     psi_axis(fig, psi.ci_high)
-    time_axis(fig, ctx, 1)
-    time_axis(fig, ctx, 2, step=step)
+    time_axis(fig, ctx, step=step, slider=False)
+    time_axis(fig, ctx, step=step, row=2)
     # без нижней границы 95% ось растягивает сотые доли процента, и все подписи — «100%»
-    hit = ctx.metrics[(ctx.metrics.metric == "hit_rate") & (ctx.metrics.period_type == step)]
-    fig.update_yaxes(range=[min(0.95, hit.ci_low.min()) - 0.005, 1.005], tickformat=".0%", row=1, col=2)
-    show(fig)
+    hit = m[(m.metric == "hit_rate") & (m.period_type == step)]
+    fig.update_yaxes(range=[min(0.95, hit.ci_low.min()) - 0.005, 1.005], tickformat=".0%", row=2, col=1)
+    show(fig, height=800)
     st.caption("Шаг «по дням» относится к Hit Rate; PSI за день был бы шумом. Деления оси PSI неравномерные "
                "(корень), чтобы были видны и малые значения.")
 
 
 def feature_table(ctx):
     m = ctx.selected(ctx.metrics)
-    psi = m[m.metric == "psi"].set_index("feature")
+    psi = m[(m.metric == "psi") & (m.feature != SCORE)].set_index("feature")
     hit = m[m.metric == "hit_rate"].set_index("feature").value
     train = ctx.metrics[(ctx.metrics.segment == "train") & (ctx.metrics.period_type == "sample")
                         & (ctx.metrics.metric == "hit_rate")].set_index("feature").value
@@ -352,7 +347,7 @@ def plot_stab(ctx, feature, target="target"):
     names = f"({feature}, {target})"
     first = panels([f"WoE by buckets over time <br>{names}", f"Bucket distribution over time <br>{names}"], psi_axis=(2,))
     bucket_lines(first, "woe", "woe_low", "woe_high")
-    add_distribution(first, buckets, ctx.series("psi", feature), 2, legend=False)
+    add_distribution(first, buckets, ctx.series("psi", feature), 2)
     time_axis(first, ctx, 2)
 
     second = panels([f"Bad Rate by buckets over time <br>{names}", f"IV_empirical dependence on time <br>{names}"])
@@ -415,7 +410,7 @@ def custom(ctx, name, current, reference):
 
 SECTIONS = {
     "Качество": ["precision_recall", "auc", "adversarial", "fraud_rate", "expected_vs_actual"],
-    "Поток": ["model_calls", "decision_shares", "flow_psi"],
+    "Поток": ["model_calls", "flow_shares"],
     "Признаки": ["psi_timeline", "feature_table", "feature_stability", "distribution"],
     "Скор": ["score_stability"],
 }

@@ -29,8 +29,7 @@ charts:
   - fraud_rate
   - expected_vs_actual
   - model_calls
-  - decision_shares
-  - flow_psi
+  - flow_shares
   - psi_timeline
   - feature_table
   - feature_stability
