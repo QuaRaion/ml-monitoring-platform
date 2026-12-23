@@ -122,7 +122,7 @@ def compute(data: pd.DataFrame, config: dict, report_date) -> tuple[pd.DataFrame
                 # метки не нужны, поэтому считается и для незрелых месяцев
                 for metric, value, low, high in advanced.expected(rows, subset[subset.sample_part == "test"]):
                     add(metric, value, low, high)
-            if period_type != "sample" and not (rows.sample_part.isin(["train", "val"])).any():
+            if not (rows.sample_part.isin(["train", "val"])).any():
                 add("adversarial_auc", *advanced.adversarial(subset[train_mask], rows, config["features"]))
             add("unique_clients", rows.client_id.nunique())
             if period_type != "window":

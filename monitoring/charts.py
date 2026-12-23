@@ -62,7 +62,7 @@ def _rgba(color, alpha):
     return f"rgba({r},{g},{b},{alpha})"
 
 
-def panels(titles, psi_axis=(), spacing=0.03, widths=None):
+def panels(titles, psi_axis=(), spacing=0.06, widths=None):
     """Ряд графиков в одной фигуре. psi_axis — номера колонок со второй осью."""
     return make_subplots(
         rows=1, cols=len(titles), subplot_titles=titles, horizontal_spacing=spacing, column_widths=widths,
@@ -138,7 +138,7 @@ def time_axis(fig, ctx, col=1, maturity=False, step="month", row=1, slider=True)
 
     def note(x, text):
         fig.add_annotation(x=x, y=1, yref="y domain", text=text, showarrow=False, xanchor="left", yanchor="bottom",
-                           font={"size": 11}, row=row, col=col)
+                           row=row, col=col)
 
     for segment, title in [("train", "train"), ("test", "test"), ("prod", "prod")]:
         periods = months[months.segment == segment].period
@@ -152,33 +152,47 @@ def time_axis(fig, ctx, col=1, maturity=False, step="month", row=1, slider=True)
         fig.add_vrect(x0=immature.min() - shift, x1=last, fillcolor="red", opacity=0.15, line_width=0,
                       layer="below", row=row, col=col)
         fig.add_annotation(x=immature.min() - shift, y=1, yref="y domain", text="таргет не созрел", showarrow=False,
-                           xanchor="left", yanchor="top", xshift=3, font={"size": 11}, row=row, col=col)
+                           xanchor="left", yanchor="top", xshift=3, row=row, col=col)
 
 
-def style(fig, height=500):
+def style(fig, height=430):
     fig.update_layout(template="plotly", hovermode="x", dragmode="pan", height=height, paper_bgcolor=CLEAR, plot_bgcolor=CLEAR,
-                      margin={"l": 50, "r": 20, "t": 90, "b": 20})
-    font = {"color": TEXT}
-    fig.update_layout(font=font, title_font=font, legend_font=font)
+                      margin={"l": 45, "r": 15, "t": 75, "b": 15})
+    font, title = {"color": TEXT, "size": 10}, {"color": TEXT, "size": 13}
+    fig.update_layout(font=font, title_font=title, legend_font=font)
     fig.update_xaxes(tickfont=font, title_font=font, gridcolor=GRID, zerolinecolor=GRID)
     # сдвиг мышью двигает только время
     fig.update_yaxes(fixedrange=True, tickfont=font, title_font=font, gridcolor=GRID, zerolinecolor=GRID)
     fig.update_annotations(font=font)
     fig.update_traces(error_y_color=TEXT, marker_line_width=0, selector={"type": "bar"})
     # заголовки выше подписей train | test | prod
-    fig.update_annotations(selector=lambda a: a.text and "<br>" in a.text, yshift=16)
+    fig.update_annotations(selector=lambda a: a.text and "<br>" in a.text, yshift=14, font=title)
     return fig
 
 
-def show(fig, key=None, height=500):
+def show(fig, key=None, height=430):
     # theme=None: иначе Streamlit заменит оформление своим
     st.plotly_chart(style(fig, height), use_container_width=True, theme=None, key=key)
 
 
+def switch(label, options, key, default=None, hide_label=False):
+    """Переключатель вкладками. Повторное нажатие на выбранную вкладку её не снимает."""
+    last = f"{key}-last"
+    if st.session_state.get(key) not in options:
+        st.session_state[key] = default if default in options else options[0]
+    st.session_state[last] = st.session_state[key]
+
+    def keep():
+        if st.session_state[key] is None:
+            st.session_state[key] = st.session_state[last]
+
+    return st.segmented_control(label, options, key=key, on_change=keep,
+                                label_visibility="collapsed" if hide_label else "visible")
+
+
 def _step(key):
     """Переключатель шага для операционных графиков."""
-    choice = st.radio("Шаг", ["по месяцам", "по дням"], horizontal=True, key=f"step-{key}")
-    return "day" if choice == "по дням" else "month"
+    return "day" if switch("Шаг", ["по месяцам", "по дням"], f"step-{key}", hide_label=True) == "по дням" else "month"
 
 
 def _pair(ctx, items, step="month", maturity=False, percent=False):
@@ -245,7 +259,7 @@ def model_calls(ctx):
     add_line(fig, ctx.series("fraud_rate", period_type=step), "Bad Rate", COLORS[1], band=False, secondary_y=True)
     fig.update_yaxes(tickformat=".0%", rangemode="tozero", showgrid=False, title_text="Bad Rate", row=1, col=1,
                      secondary_y=True)
-    show(fig, height=800)
+    show(fig, height=680)
     st.caption("Последний месяц может быть неполным. Красная зона относится к Bad Rate.")
 
 
@@ -286,7 +300,7 @@ def psi_timeline(ctx):
     # без нижней границы 95% ось растягивает сотые доли процента, и все подписи — «100%»
     hit = m[(m.metric == "hit_rate") & (m.period_type == step)]
     fig.update_yaxes(range=[min(0.95, hit.ci_low.min()) - 0.005, 1.005], tickformat=".0%", row=2, col=1)
-    show(fig, height=800)
+    show(fig, height=680)
     st.caption("Шаг «по дням» относится к Hit Rate; PSI за день был бы шумом. Деления оси PSI неравномерные "
                "(корень), чтобы были видны и малые значения.")
 
