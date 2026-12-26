@@ -1,7 +1,7 @@
 """Пул стандартных графиков (Plotly). Каждый получает Context и рисует себя в Streamlit.
 
 Оформление повторяет функцию plot_stab: пары графиков 1x2, заголовок в две
-строки, все бакеты сразу, распределение площадями с PSI, подсказка одна и короткая.
+строки, все бакеты сразу, распределение площадями с PSI, hovermode="x".
 Фон прозрачный. По времени видны последние 13 месяцев, остальное — прокруткой.
 """
 import importlib.util
@@ -76,12 +76,7 @@ def stacked(titles, second_axis=False):
                          specs=[[{"secondary_y": second_axis and i == 0}] for i in range(len(titles))])
 
 
-def tip(value, date="%Y-%m"):
-    """Короткая подсказка: название, дата, значение. Интервал виден полосой на графике."""
-    return f"%{{fullData.name}}<br>%{{x|{date}}}: <b>{value}</b><extra></extra>"
-
-
-def add_line(fig, rows, name, color, col=1, band=True, legend=True, fmt=".3f", scale=None, row=1, **axis):
+def add_line(fig, rows, name, color, col=1, band=True, legend=True, ci="95%", scale=None, row=1, **axis):
     """Линия с полупрозрачным интервалом; легенда скрывает их вместе. scale меняет высоту, но не подписи."""
     scale = scale or (lambda v: v)
     rows = rows.dropna(subset=["value"])
@@ -92,11 +87,11 @@ def add_line(fig, rows, name, color, col=1, band=True, legend=True, fmt=".3f", s
             fill="toself", fillcolor=_rgba(color, CI_OPACITY), line={"width": 0},
             hoverinfo="skip", showlegend=False, legendgroup=name, row=row, col=col, **axis,
         )
-    daily = len(rows) >= 60
+    hover = "%{customdata[3]:.4g}" + (f" [%{{customdata[0]:.4g}}; %{{customdata[1]:.4g}}] {ci} CI" if len(limits) else "")
     fig.add_scatter(
-        x=rows.period, y=scale(rows.value), name=name, mode="lines" if daily else "lines+markers",
-        line={"color": color}, legendgroup=name, showlegend=legend, customdata=rows.value,
-        hovertemplate=tip(f"%{{customdata:{fmt}}}", "%Y-%m-%d" if daily else "%Y-%m"), row=row, col=col, **axis,
+        x=rows.period, y=scale(rows.value), name=name, mode="lines+markers" if len(rows) < 60 else "lines",
+        line={"color": color}, legendgroup=name, showlegend=legend, customdata=rows[["ci_low", "ci_high", "n", "value"]],
+        hovertemplate=hover + ", n=%{customdata[2]}", row=row, col=col, **axis,
     )
 
 
@@ -118,10 +113,10 @@ def add_distribution(fig, parts, psi, col):
         fig.add_scatter(
             x=rows.period, y=rows.share, name=name, mode="lines", stackgroup="share",
             line={"color": color, "width": 0.5}, fillcolor=_rgba(color, 0.7), legendgroup=name, showlegend=False,
-            hoveron="points", hovertemplate=tip("%{y:.1%}"), row=1, col=col,
+            hovertemplate="%{y:.1%}", row=1, col=col,
         )
     fig.add_scatter(x=psi.period, y=psi_scale(psi.value), customdata=psi.value, name="PSI", mode="lines+markers",
-                    line={"color": "black"}, hovertemplate=tip("%{customdata:.3f}"), row=1, col=col, secondary_y=True)
+                    line={"color": "black"}, hovertemplate="%{customdata:.3f}", row=1, col=col, secondary_y=True)
     fig.update_yaxes(range=[0, 1], tickformat=".0%", row=1, col=col, secondary_y=False)
     psi_axis(fig, psi.value, col, showgrid=False, title_text="PSI", title_standoff=2, secondary_y=True)
 
@@ -161,12 +156,10 @@ def time_axis(fig, ctx, col=1, maturity=False, step="month", row=1, slider=True)
 
 
 def style(fig, height=430):
-    fig.update_layout(template="plotly", hovermode="closest", hoverdistance=50, dragmode="pan", height=height,
-                      paper_bgcolor=CLEAR, plot_bgcolor=CLEAR,
+    fig.update_layout(template="plotly", hovermode="x", dragmode="pan", height=height, paper_bgcolor=CLEAR, plot_bgcolor=CLEAR,
                       margin={"l": 45, "r": 15, "t": 75, "b": 15})
     font, title = {"color": TEXT, "size": 10}, {"color": TEXT, "size": 13}
     fig.update_layout(font=font, title_font=title, legend_font=font)
-    fig.update_layout(hoverlabel={"bgcolor": "white", "font": {"size": 11, "color": "#333333"}})
     fig.update_xaxes(tickfont=font, title_font=font, gridcolor=GRID, zerolinecolor=GRID)
     # сдвиг мышью двигает только время
     fig.update_yaxes(fixedrange=True, tickfont=font, title_font=font, gridcolor=GRID, zerolinecolor=GRID)
@@ -206,8 +199,7 @@ def _pair(ctx, items, step="month", maturity=False, percent=False):
     """Несколько одиночных метрик рядом. items: (заголовок, метрика)."""
     fig = panels([f"{title} <br>({ctx.product})" for title, _ in items])
     for i, (title, metric) in enumerate(items, start=1):
-        add_line(fig, ctx.series(metric, period_type=step), title.removesuffix(" over time"),
-                 COLORS[i - 1], col=i, legend=False, fmt=".1%" if percent else ".3f")
+        add_line(fig, ctx.series(metric, period_type=step), title, COLORS[i - 1], col=i, legend=False)
         time_axis(fig, ctx, i, maturity=maturity, step=step)
     if percent:
         fig.update_yaxes(tickformat=".0%")
@@ -225,7 +217,7 @@ def auc(ctx):
 
 
 def fraud_rate(ctx):
-    fig = _pair(ctx, [("Bad Rate over time", "fraud_rate")], maturity=True, percent=True)
+    fig = _pair(ctx, [("Bad Rate over time", "fraud_rate")], maturity=True)
     fig.update_yaxes(tickformat=".1%")
     show(fig)
 
@@ -242,8 +234,8 @@ def expected_vs_actual(ctx):
     items = [("Bad Rate", "fraud_rate"), ("Precision", "precision"), ("Recall", "recall")]
     fig = panels([f"{title}: expected vs actual <br>({ctx.product})" for title, _ in items])
     for i, (_, metric) in enumerate(items, start=1):
-        add_line(fig, ctx.series(f"expected_{metric}"), "Expected (test)", GRAY, col=i, legend=i == 1, fmt=".1%")
-        add_line(fig, ctx.series(metric), "Actual", COLORS[1], col=i, band=False, legend=i == 1, fmt=".1%")
+        add_line(fig, ctx.series(f"expected_{metric}"), "Expected (test)", GRAY, col=i, legend=i == 1)
+        add_line(fig, ctx.series(metric), "Actual", COLORS[1], col=i, band=False, legend=i == 1)
         time_axis(fig, ctx, i, maturity=True)
     fig.update_yaxes(tickformat=".0%")
     fig.update_yaxes(tickformat=".1%", row=1, col=1)
@@ -261,10 +253,9 @@ def model_calls(ctx):
                                                ("Unique clients", "unique_clients", COLORS[2])], start=1):
         rows = ctx.series(metric, period_type=step)
         fig.add_bar(x=rows.period, y=rows.value, name=name, marker_color=color, opacity=0.7,
-                    hovertemplate=tip("%{y:,.0f}", "%Y-%m-%d" if step == "day" else "%Y-%m"), row=i, col=1)
+                    hovertemplate="%{y:,.0f}", row=i, col=1)
         time_axis(fig, ctx, maturity=i == 1, step=step, row=i, slider=i == 2)
-    add_line(fig, ctx.series("fraud_rate", period_type=step), "Bad Rate", COLORS[1], band=False, fmt=".1%",
-             secondary_y=True)
+    add_line(fig, ctx.series("fraud_rate", period_type=step), "Bad Rate", COLORS[1], band=False, secondary_y=True)
     fig.update_yaxes(tickformat=".0%", rangemode="tozero", showgrid=False, title_text="Bad Rate", row=1, col=1,
                      secondary_y=True)
     show(fig, height=680)
@@ -280,7 +271,7 @@ def flow_shares(ctx):
     for i, (_, parts) in enumerate(groups, start=1):
         for name, rows in parts:
             fig.add_bar(x=rows.period, y=rows.value, name=name, marker_color=next(colors), opacity=0.7,
-                        hovertemplate=tip("%{y:.1%}"), row=1, col=i)
+                        hovertemplate="%{y:.1%}", row=1, col=i)
         time_axis(fig, ctx, i)
     fig.update_layout(barmode="stack")
     fig.update_yaxes(range=[0, 1], tickformat=".0%")
@@ -298,8 +289,7 @@ def psi_timeline(ctx):
     for i, feature in enumerate(order):
         color = COLORS[i] if i < len(COLORS) else GRAY
         add_line(fig, ctx.series("psi", feature), feature, color, scale=psi_scale)
-        add_line(fig, ctx.series("hit_rate", feature, period_type=step), feature, color, row=2, legend=False,
-                 fmt=".1%")
+        add_line(fig, ctx.series("hit_rate", feature, period_type=step), feature, color, row=2, legend=False)
     add_thresholds(fig, ctx.config["thresholds"]["psi"], scale=psi_scale)
     psi_axis(fig, psi.ci_high)
     time_axis(fig, ctx, step=step, slider=False)
@@ -358,20 +348,20 @@ def plot_stab(ctx, feature, target="target"):
     buckets = [(label, GRAY if label == MISSING else COLORS[i % len(COLORS)], rows[rows.bin == label])
                for i, label in enumerate(order.bin)]
 
-    def bucket_lines(fig, column, low, high, fmt):
+    def bucket_lines(fig, column, low, high):
         for label, color, part in buckets:
             part = part.assign(value=part[column], ci_low=part[low], ci_high=part[high], n=part.n_labeled)
-            add_line(fig, part, label, color, fmt=fmt)
+            add_line(fig, part, label, color, ci="68%")
         time_axis(fig, ctx, 1, maturity=True)
 
     names = f"({feature}, {target})"
     first = panels([f"WoE by buckets over time <br>{names}", f"Bucket distribution over time <br>{names}"], psi_axis=(2,))
-    bucket_lines(first, "woe", "woe_low", "woe_high", ".2f")
+    bucket_lines(first, "woe", "woe_low", "woe_high")
     add_distribution(first, buckets, ctx.series("psi", feature), 2)
     time_axis(first, ctx, 2)
 
     second = panels([f"Bad Rate by buckets over time <br>{names}", f"IV_empirical dependence on time <br>{names}"])
-    bucket_lines(second, "bad_rate", "bad_low", "bad_high", ".1%")
+    bucket_lines(second, "bad_rate", "bad_low", "bad_high")
     second.update_yaxes(tickformat=".0%", row=1, col=1)
     add_line(second, ctx.series("iv", feature), "IV", COLORS[0], col=2, legend=False)
     time_axis(second, ctx, 2, maturity=True)
@@ -398,8 +388,7 @@ def _compare(ctx, feature):
         (ctx.label, ctx.selected(rows), COLORS[1]),
     ]:
         part = part.sort_values("bin_order")
-        fig.add_bar(x=part.bin, y=part.share, name=label, marker_color=color,
-                    hovertemplate="%{fullData.name}<br>%{x}: <b>%{y:.1%}</b><extra></extra>",
+        fig.add_bar(x=part.bin, y=part.share, name=label, marker_color=color, hovertemplate="%{y:.1%}",
                     error_y={"type": "data", "array": part.ci_high - part.share,
                              "arrayminus": part.share - part.ci_low})
     fig.update_xaxes(type="category", tickangle=-45)

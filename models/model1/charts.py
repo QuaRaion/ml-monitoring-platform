@@ -24,7 +24,7 @@ def fraud_by_age(current, reference, metrics):
         stats = data.target.groupby(pd.cut(data.client_age, groups, labels=labels), observed=False).agg(["sum", "count"])
         rate = stats["sum"] / stats["count"]
         low, high = wilson(stats["sum"], stats["count"])
-        fig.add_bar(x=labels, y=rate, name=name, hovertemplate="%{fullData.name}<br>%{x}: <b>%{y:.1%}</b><extra></extra>",
+        fig.add_bar(x=labels, y=rate, name=name,
                     error_y={"type": "data", "array": high - rate, "arrayminus": rate - low})
     fig.update_layout(title="Bad Rate by client age <br>(train vs period)")
     fig.update_yaxes(tickformat=".1%")
