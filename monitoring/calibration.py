@@ -3,7 +3,7 @@ import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 from plotly.colors import qualitative
-from scipy.special import expit, logit
+from scipy.special import logit
 from scipy.stats import beta
 from sklearn.linear_model import LogisticRegression
 
@@ -51,9 +51,8 @@ def logit_figure(current: pd.DataFrame, reference: pd.DataFrame) -> go.Figure:
         fig.add_scatter(
             x=b.predicted, y=b.actual, name=name, mode="markers", marker={"color": color, "size": 8}, legendgroup=name,
             error_y={"type": "data", "array": b.high - b.actual, "arrayminus": b.actual - b.low, "color": color},
-            customdata=np.c_[b.score, b.bad / b.n, expit(b.low), expit(b.high), b.n],
-            hovertemplate="score %{customdata[0]:.2%}, bad rate %{customdata[1]:.2%} "
-                          "[%{customdata[2]:.2%}; %{customdata[3]:.2%}] 95% CI, n=%{customdata[4]:.0f}",
+            customdata=np.c_[b.score, b.bad / b.n],
+            hovertemplate="%{fullData.name}<br>score %{customdata[0]:.1%}, bad rate <b>%{customdata[1]:.1%}</b><extra></extra>",
         )
         x = np.array([b.predicted.min(), b.predicted.max()])
         fig.add_scatter(x=x, y=intercept + slope * x, mode="lines", line={"color": color}, legendgroup=name,
