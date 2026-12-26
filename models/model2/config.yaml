@@ -29,8 +29,7 @@ charts:
   - feature_table
   - feature_stability
   - score_stability
-  - custom: gain_chart
-  - custom: amount_by_hour
+  - custom: logit_linearity
 
 features:
   - {name: amount, type: numeric}

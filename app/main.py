@@ -93,15 +93,15 @@ def metric_cards(metrics):
     for column, (title, name, row, base) in zip(st.columns(len(items)), items):
         interval = f"ДИ 95%: {show_number(name, row.ci_low)} – {show_number(name, row.ci_high)}"
         drift = name == "adversarial_auc"
-        delta = None if base is None else f"{(row.value - base) * 100:+.1f}%"
+        gap = None if base is None else row.value - base
+        delta = None if gap is None else f"{gap * 100:+.1f}%" if name in ("precision", "recall") else f"{gap:+.3f}"
         about = "last 30 days vs test" if drift else "last month vs test"
         column.metric(title, show_number(name, row.value), delta, delta_color="inverse" if drift else "normal",
                       help=f"{about}  \n{interval}")
     mature = [row.period for _, name, row, _ in items if name != "adversarial_auc"]
     if mature:
-        st.caption(f"Качество — за {mature[0]:%m.%Y} (последний месяц с созревшим таргетом), "
-                   "prod vs ref — за последние 30 дней. Изменение — разница с test в процентных пунктах "
-                   "(для ROC AUC и Average Precision 0.01 = 1%).")
+        st.caption(f"Качество за {mature[0]:%m.%Y} (последний месяц с созревшим таргетом), "
+                   "prod vs ref за последние 30 дней")
 
 
 def model_rows(models):
@@ -158,13 +158,12 @@ def overview(models):
                             on_click=open_page, args=[r["name"]], help="Открыть отчёт")
             values = [r["status"], r["critical"], r["warning"], *(r["numbers"].get(n) for n in numbers),
                       f"{r['date']:%d.%m.%Y}" if r["date"] is not None else None,
-                      " · ".join(f"{charts.STATUS_ICON[l]} {p}" if l else p for p, l in r["products"].items())]
+                      " | ".join(f"{charts.STATUS_ICON[l]} {p}" if l else p for p, l in r["products"].items())]
             for cell, value in zip(cells[1:], values):
                 cell.write("—" if value is None or value == "" else str(value))
             if r["error"]:
                 st.caption(r["error"])
-    st.caption(f"Показано моделей: {len(found)} из {len(rows)}. Чтобы открыть отчёт, нажмите на название. "
-               "Числа — по всем продуктам вместе.")
+    st.caption(f"Показано моделей: {len(found)} из {len(rows)}. Чтобы открыть отчет, нажмите на название")
 
 
 def model_page(name):
@@ -199,10 +198,11 @@ def model_page(name):
                                    "графики. Графики по времени от него не зависят.")
     s = selected["status"]
     with heading:
-        st.title(f"{config['title']} · {badge(s.status)}", anchor=False)
+        st.title(f"{config['title']}", anchor=False)
+        st.subheader(badge(s.status))
         cutoffs = ", ".join(f"{p} {c}" for p, c in config["cutoffs"].items() if product in (ALL, p))
-        st.caption(f"Отчёт на {results['runs'].report_date.max():%d.%m.%Y} · таргет созревает "
-                   f"{config['target_maturity_days']} дней · cut-off: {cutoffs}")
+        st.caption(f"Отчёт на {results['runs'].report_date.max():%d.%m.%Y} | таргет созревает "
+                   f"{config['target_maturity_days']} дней | cut-off: {cutoffs}")
     metric_cards(m)
     bad = s[s.status != "ok"].sort_values("value", ascending=False)
     if len(bad):

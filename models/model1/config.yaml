@@ -35,7 +35,7 @@ charts:
   - feature_stability
   - distribution
   - score_stability
-  - custom: gain_chart            # функции из charts.py этой папки
+  - custom: logit_linearity       # функции из charts.py этой папки
   - custom: fraud_by_age
 
 features:

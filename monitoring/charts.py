@@ -227,8 +227,7 @@ def adversarial(ctx):
     fig.add_hline(y=0.5, line_color="gray", line_width=1, row=1, col=1)
     add_thresholds(fig, ctx.config["thresholds"]["adversarial_auc"])
     show(fig)
-    st.caption("Вспомогательная модель пытается отличить заявки месяца от train: 0.5 — неразличимы, "
-               "чем выше, тем сильнее изменились данные.")
+    st.caption("0.5 = prod и ref неразличимы, чем выше, тем сильнее изменились данные")
 
 
 def expected_vs_actual(ctx):
@@ -260,8 +259,6 @@ def model_calls(ctx):
     fig.update_yaxes(tickformat=".0%", rangemode="tozero", showgrid=False, title_text="Bad Rate", row=1, col=1,
                      secondary_y=True)
     show(fig, height=680)
-    st.caption("Последний месяц может быть неполным. Красная зона относится к Bad Rate.")
-
 
 def flow_shares(ctx):
     m = ctx.metrics
@@ -301,8 +298,7 @@ def psi_timeline(ctx):
     hit = m[(m.metric == "hit_rate") & (m.period_type == step)]
     fig.update_yaxes(range=[min(0.95, hit.ci_low.min()) - 0.005, 1.005], tickformat=".0%", row=2, col=1)
     show(fig, height=680)
-    st.caption("Шаг «по дням» относится к Hit Rate; PSI за день был бы шумом. Деления оси PSI неравномерные "
-               "(корень), чтобы были видны и малые значения.")
+    st.caption("Шаг «по дням» только для Hit Rate")
 
 
 def feature_table(ctx):
@@ -373,8 +369,7 @@ def plot_stab(ctx, feature, target="target"):
     for i, fig in enumerate([first, second]):
         fig.update_layout(legend_traceorder=_legend_order(ctx, feature))
         show(fig, key=f"stab-{feature}-{i}")
-    st.caption("WoE > 0 — риск бакета выше среднего за месяц. Полосы WoE и Bad Rate — 68% интервал. "
-               "Деления оси PSI неравномерные (корень), чтобы были видны и малые значения.")
+    st.caption("WoE > 0 - риск бакета выше среднего за месяц. Полосы WoE и Bad Rate — 68% интервал")
 
 
 def _feature_select(ctx, key):
