@@ -1,0 +1,30 @@
+name: model3
+# антифрод по рассрочкам в магазинах
+title: model3
+source: raw.pos_applications
+schedule: "0 7 * * *"
+
+cutoffs:
+  Installment: 0.15
+  PosLoan:     0.15
+
+# фрод подтверждается в течение 120 дней после заявки
+target_maturity_days: 120
+
+thresholds:
+  psi:             {warning: 0.10, critical: 0.25}
+  hit_rate_drop:   {warning: 0.05, critical: 0.15}
+  auc_drop:        {warning: 0.03, critical: 0.07}
+  adversarial_auc: {warning: 0.55, critical: 0.65}
+  data_age_days:   {warning: 2, critical: 4}
+
+# блока charts нет, поэтому показываются все стандартные графики
+
+features:
+  - {name: amount, type: numeric}
+  - {name: client_age, type: numeric}
+  - {name: device_age_days, type: numeric}
+  - {name: sim_age_days, type: numeric}
+  - {name: requests_7d, type: numeric}
+  - {name: shop_category, type: categorical}
+  - {name: delivery_type, type: categorical}

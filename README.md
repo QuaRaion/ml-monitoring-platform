@@ -55,12 +55,9 @@ DAG'и запускаются сами в течение пары минут п�
 (`train`/`val`/`test`/`prod`), скор, решение (`approve`/`review`),
 метку (пусто, если её ещё нет) и значения признаков.
 
-1. Создать `models/<имя>/config.yaml` и `etl.sql`
-   (образец: [models/model2](models/model2)).
-   `etl.sql` приводит колонки к именам `id, event_time, client_id,
-   product_type, sample_part, score, decision, target` и названиям признаков.
-2. Проверить: `docker compose run --rm streamlit python -m monitoring validate <имя>`
-3. Отправить MR. После слияния DAG `monitoring_<имя>` появится сам.
+Пошаговая инструкция на примере model3: **[docs/adding-a-model.md](docs/adding-a-model.md)**.
+Коротко: создать `config.yaml` и `etl.sql` в `models/<имя>/`, проверить командой
+`validate`, отправить MR. DAG `monitoring_<имя>` появится сам.
 
 Код сервиса менять не нужно.
 
@@ -140,6 +137,7 @@ ln((bad + 0,5) / (good + 0,5)) в децилях скора train; интерв�
 | model1 | 07.2026 | новая схема фрода через партнёров | Recall, «ожидаемое против факта» |
 | model1 | 09.2026 | на mobile пропадает возраст устройства | Hit Rate |
 | model2 | 08.2026 | растёт доля и суммы онлайн-покупок | ROC AUC prod vs ref, PSI |
+| model3 | — | изменений нет, пример здоровой модели; фрод подтверждается до 120 дней | в красной зоне Bad Rate ниже |
 
 1. Показать «нормальное» состояние на апрель:
    `docker compose run --rm streamlit python -m monitoring run model1 2026-04-30`
@@ -158,7 +156,7 @@ ln((bad + 0,5) / (good + 0,5)) в децилях скора train; интерв�
 docker compose run --rm streamlit python -m pytest -p no:cacheprovider tests
 ```
 
-Тестам интерфейса нужны посчитанные результаты обеих моделей.
+Тестам интерфейса нужны посчитанные результаты всех моделей.
 
 ## Структура
 
@@ -169,6 +167,7 @@ dags/         генерация DAG из конфигов
 app/          интерфейс Streamlit
 simulator/    синтетические данные и обучение демонстрационных моделей
 tests/        тесты
+docs/         инструкция по подключению модели
 ```
 
 ## Ограничения

@@ -19,7 +19,7 @@ from sqlalchemy import text
 
 from monitoring.config import load_config
 from monitoring.db import get_engine
-from simulator import transactions
+from simulator import pos_loans, transactions
 
 SEED = 42
 START, END = "2025-01-01", "2026-12-27"
@@ -150,6 +150,7 @@ def main():
         conn.execute(text("CREATE INDEX ON raw.antifraud_applications (event_time)"))
 
     transactions.main()
+    pos_loans.main()
     print(f"Записано строк: {len(data)}")
     print("\nКачество модели по выборкам:")
     for part in ["train", "val", "test", "prod"]:
