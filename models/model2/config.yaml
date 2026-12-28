@@ -1,5 +1,4 @@
 name: model2
-# антифрод по операциям с картами
 title: model2
 source: raw.card_transactions
 schedule: "30 6 * * *"

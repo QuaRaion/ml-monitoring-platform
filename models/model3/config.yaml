@@ -1,5 +1,4 @@
 name: model3
-# антифрод по рассрочкам в магазинах
 title: model3
 source: raw.pos_applications
 schedule: "0 7 * * *"

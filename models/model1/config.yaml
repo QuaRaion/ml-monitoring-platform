@@ -1,11 +1,8 @@
 name: model1
-# антифрод по кредитным заявкам
 title: model1
 source: raw.antifraud_applications
 schedule: "0 6 * * *"
 
-# score >= cut-off -> ручная проверка в андеррайтинге (там появляется разметка)
-# иначе            -> одобрение
 cutoffs:
   CashLoan:   0.08
   CreditCard: 0.10
